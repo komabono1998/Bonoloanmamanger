@@ -38,6 +38,34 @@ final class Tenancy
 {
     private const RESERVED = ['default', 'admin', 'api', 'www', 'app', 'login', 'register', 'setup', 'support', 'system', 'bono', 'root', 'test'];
 
+    /** Every organisation in which this e-mail address belongs to an active user: [[name, code]]. Used only to e-mail the person their own codes. */
+    public static function orgsForEmail(string $email): array
+    {
+        $email = strtolower(trim($email));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) return [];
+        $orig = tenant(); $out = [];
+        $all = array_merge([null], array_values(array_filter(self::all(), fn($t) => $t['status'] === 'active')));
+        foreach ($all as $t) {
+            try {
+                tenant_use($t);
+                if ((int)val("SELECT COUNT(*) FROM users WHERE status = 'active' AND lower(email) = ?", [$email])) $out[] = [business_name(), $t['slug'] ?? ''];
+            } catch (Throwable $e) { /* an organisation that cannot be read is skipped */ }
+        }
+        tenant_use($orig);
+        return $out;
+    }
+
+    /** At most 5 lookups per address per hour. */
+    public static function lookupAllowed(): bool
+    {
+        return (bool)in_primary(function () {
+            $n = (int)val('SELECT COUNT(*) FROM org_lookups WHERE ip = ? AND at > ?', [client_ip(), date('Y-m-d H:i:s', time() - 3600)]);
+            if ($n >= 5) return false;
+            q('INSERT INTO org_lookups(ip, at) VALUES (?, ?)', [client_ip(), now()]);
+            return true;
+        });
+    }
+
     /** Does the sign-in page list the organisations and their codes? On except in production, where it is off unless SHOW_ORG_LIST=1 (the list tells strangers who uses the system). */
     public static function listVisible(): bool
     {

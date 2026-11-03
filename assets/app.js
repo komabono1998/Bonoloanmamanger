@@ -243,6 +243,12 @@
     });
   });
 
+  // ---- phones: bring the current tab into view in a scrolling tab strip
+  document.querySelectorAll('.tabs').forEach(function (t) {
+    var on = t.querySelector('a.on');
+    if (on && t.scrollWidth > t.clientWidth) t.scrollLeft = Math.max(0, on.offsetLeft - 24);
+  });
+
   // ---- show / hide the password on the sign-in page
   document.querySelectorAll('[data-toggle-pw]').forEach(function (b) {
     b.addEventListener('click', function () { var i = b.parentNode.querySelector('input'); if (i) i.type = i.type === 'password' ? 'text' : 'password'; });

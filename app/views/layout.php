@@ -19,7 +19,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <title><?= e($pageTitle) ?></title>
 <link rel="icon" type="image/png" href="<?= e(asset('favicon.png')) ?>">
@@ -135,6 +135,17 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
       <footer class="foot"><img src="<?= e(asset('bono-mark.png')) ?>" alt="" class="foot-mark"> <?= e(business_name()) ?> · Bono Loan Management System · all amounts in <?= e(setting('currency')) ?> · signed in over <?= request_is_https() ? 'HTTPS' : 'HTTP (local)' ?></footer>
     </div>
   </div>
+  <?php if (!$locked):
+      $bn = [['dashboard', 'Home', 'home']]; $want = ['clients' => 'Clients', 'loans' => 'Loans', 'payments' => 'Payments', 'till' => 'Till', 'inbox' => 'Approvals', 'reports' => 'Reports', 'users' => 'Users', 'settings' => 'Settings'];
+      foreach ($want as $k => $lbl) { if (count($bn) >= 4) break; if (isset($ROUTES[$k]) && (!$ROUTES[$k][1] || can_any($ROUTES[$k][1]))) $bn[] = [$k, $lbl, route_icon($k)]; }
+  ?>
+  <nav class="bottom-nav" aria-label="Main">
+    <?php foreach ($bn as [$bk, $bl, $bi]): $bon = $page === $bk || ($page === 'loan' && $bk === 'loans'); ?>
+      <a href="<?= e(url($bk)) ?>" class="<?= $bon ? 'on' : '' ?>"<?= $bon ? ' aria-current="page"' : '' ?>><?= icon($bi, 22) ?><span><?= e($bl) ?></span><?php if ($bk === 'inbox' && $inboxN): ?><i class="bn-badge"><?= (int)$inboxN ?></i><?php endif; ?></a>
+    <?php endforeach; ?>
+    <button type="button" data-nav-toggle aria-label="Open the full menu"><?= icon('menu', 22) ?><span>Menu</span></button>
+  </nav>
+  <?php endif; ?>
 <?php endif; ?>
 <script src="<?= e(asset('app.js')) ?>"></script>
 </body>

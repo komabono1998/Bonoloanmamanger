@@ -60,6 +60,7 @@ if (is_post()) {
             <?php foreach ($dir as [$on, $oc]): ?><button type="button" data-org-pick="<?= e($oc) ?>"><b><?= e($on) ?></b><code><?= $oc === '' ? 'leave blank' : e($oc) ?></code></button><?php endforeach; ?>
           </div>
         <?php endif; ?>
+        <div class="org-switch"><a href="<?= e(url('findorg')) ?>"><?= icon('mail', 14) ?> Forgot your organisation code? Email it to me</a></div>
         <?php if (!$orgShown): ?><div class="org-switch"><span class="muted">Not with <?= e(business_name()) ?>?</span> <button type="button" class="linkbtn" data-org-toggle><?= icon('building', 14) ?> Sign in to a different organisation</button></div><?php endif; ?>
       <?php endif; ?>
       <label for="lf-user">Username :</label>

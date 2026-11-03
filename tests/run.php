@@ -2231,6 +2231,21 @@ set_setting('mfa_enforced', '0', 1);
 ok(!mfa_required_for(['role' => 'Branch Manager']) && !mfa_required_for(['role' => 'System Administrator']), 'with enforcement off, nobody is forced to set it up');
 set_setting('mfa_enforced', '1', 1); set_setting('mfa_required_roles', '', 1);
 
+
+// ============================================================ finding the organisation code from an e-mail address
+section('Find my organisation: by e-mail, never revealing who has an account');
+tenant_use(null);
+q("UPDATE users SET email = 'lo.mobile@example.test' WHERE username = 'lo'");
+$fo = Tenancy::orgsForEmail('Lo.Mobile@Example.test');
+ok(count($fo) === 1 && $fo[0][1] === '', 'an address in the main organisation returns it with a blank code');
+$fa = Tenancy::orgsForEmail('ann@acme.test');
+eq(array_map(fn($x) => $x[1], $fa), ['acme-finance'], 'an address in another organisation returns that organisation\'s code');
+eq(Tenancy::orgsForEmail('nobody@nowhere.test'), [], 'an unknown address returns nothing');
+eq(Tenancy::orgsForEmail('not an email'), [], 'something that is not an e-mail address returns nothing');
+eq(tenant_slug(), '', 'the lookup leaves the request bound to the organisation it started in');
+$okN = 0; for ($i = 0; $i < 7; $i++) if (Tenancy::lookupAllowed()) $okN++;
+eq($okN, 5, 'only five lookups an hour are allowed from one address');
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();
