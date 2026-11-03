@@ -54,6 +54,12 @@ if (is_post()) {
           <input id="lf-org" type="text" name="org" value="<?= e(tenant_slug() ?: (string)get('org')) ?>" placeholder="Leave blank for <?= e($GLOBALS['__tenant'] ? 'the main organisation' : business_name()) ?>" autocapitalize="none" spellcheck="false" autocomplete="organization"<?= $orgShown ? '' : ' disabled' ?>>
           <small class="muted">The short code your organisation gave you, for example <b>acme-finance</b>.</small>
         </div>
+        <?php if (Tenancy::listVisible() && count($dir = Tenancy::directory()) > 1): ?>
+          <div class="org-switch"><button type="button" class="linkbtn" data-org-list><?= icon('layers', 14) ?> Show organisation codes</button></div>
+          <div id="org-list" class="org-list" hidden>
+            <?php foreach ($dir as [$on, $oc]): ?><button type="button" data-org-pick="<?= e($oc) ?>"><b><?= e($on) ?></b><code><?= $oc === '' ? 'leave blank' : e($oc) ?></code></button><?php endforeach; ?>
+          </div>
+        <?php endif; ?>
         <?php if (!$orgShown): ?><div class="org-switch"><span class="muted">Not with <?= e(business_name()) ?>?</span> <button type="button" class="linkbtn" data-org-toggle><?= icon('building', 14) ?> Sign in to a different organisation</button></div><?php endif; ?>
       <?php endif; ?>
       <label for="lf-user">Username :</label>

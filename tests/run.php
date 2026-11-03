@@ -2217,6 +2217,10 @@ eq(Tenancy::resolve('acmefinance')['slug'] ?? null, 'acme-finance', 'dashes and 
 eq(Tenancy::resolve('not-a-real-org'), null, 'an unknown code finds nothing');
 eq(Tenancy::resolve(''), null, 'an empty code finds nothing (the main organisation)');
 
+
+$dirOrgs = Tenancy::directory();
+ok(count($dirOrgs) >= 2 && $dirOrgs[0][1] === '' && in_array(['Acme Finance', 'acme-finance'], $dirOrgs, true), 'the sign-in page can list every organisation with its code, the main one first with a blank code');
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();

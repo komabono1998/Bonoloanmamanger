@@ -219,6 +219,20 @@
     });
   });
 
+  // ---- sign-in page: the list of organisation codes; tapping one fills the code box
+  document.querySelectorAll('[data-org-list]').forEach(function (b) {
+    b.addEventListener('click', function () { var l = document.getElementById('org-list'); if (l) l.hidden = !l.hidden; });
+  });
+  document.querySelectorAll('[data-org-pick]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var box = document.getElementById('org-field'), inp = document.getElementById('lf-org');
+      if (!box || !inp) return;
+      box.hidden = false; inp.disabled = false; inp.value = b.getAttribute('data-org-pick');
+      var sw = document.querySelector('[data-org-toggle]'); if (sw) sw.parentNode.hidden = true;
+      document.getElementById('org-list').hidden = true; document.getElementById('lf-user').focus();
+    });
+  });
+
   // ---- show / hide the password on the sign-in page
   document.querySelectorAll('[data-toggle-pw]').forEach(function (b) {
     b.addEventListener('click', function () { var i = b.parentNode.querySelector('input'); if (i) i.type = i.type === 'password' ? 'text' : 'password'; });

@@ -641,3 +641,7 @@ a.ov-tile:hover { text-decoration: none; transform: translateY(-1px); box-shadow
 .org-switch { margin: -.2rem 0 .8rem; font-size: .88rem; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--brand-2); font: inherit; cursor: pointer; text-decoration: underline; display: inline-flex; gap: .3rem; align-items: center; }
 #org-field[hidden] { display: none; } #org-field small { display: block; margin-top: .25rem; }
+
+.org-list { display: grid; gap: .35rem; margin: 0 0 .9rem; } .org-list[hidden] { display: none; }
+.org-list button { display: flex; justify-content: space-between; align-items: center; gap: .6rem; text-align: left; background: var(--bg); border: 1px solid var(--line); color: var(--ink); border-radius: 8px; padding: .5rem .7rem; font: inherit; cursor: pointer; }
+.org-list button:hover { border-color: var(--brand); } .org-list code { color: var(--muted); font-size: .8rem; }

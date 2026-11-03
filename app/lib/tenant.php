@@ -38,6 +38,21 @@ final class Tenancy
 {
     private const RESERVED = ['default', 'admin', 'api', 'www', 'app', 'login', 'register', 'setup', 'support', 'system', 'bono', 'root', 'test'];
 
+    /** Does the sign-in page list the organisations and their codes? On except in production, where it is off unless SHOW_ORG_LIST=1 (the list tells strangers who uses the system). */
+    public static function listVisible(): bool
+    {
+        $v = env('SHOW_ORG_LIST');
+        return $v === null || $v === '' ? !is_production() : $v === '1';
+    }
+
+    /** [name, code] for every active organisation; the main one has an empty code. */
+    public static function directory(): array
+    {
+        $out = [[business_name_primary(), '']];
+        foreach (self::all() as $t) if ($t['status'] === 'active') $out[] = [$t['name'], $t['slug']];
+        return $out;
+    }
+
     public static function enabled(): bool
     {
         $v = env('SELF_REGISTRATION');
@@ -163,4 +178,10 @@ function tenant_boot(): void
     $slug = $t['slug'];
     tenant_use($t);
     if ($explicit) setcookie('bono_org', $slug, ['expires' => time() + 86400 * 365, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => request_is_https()]);
+}
+
+/** Name of the main organisation, whichever organisation this request is bound to. */
+function business_name_primary(): string
+{
+    return in_primary(function () { try { return business_name(); } catch (Throwable $e) { return 'Main organisation'; } });
 }
