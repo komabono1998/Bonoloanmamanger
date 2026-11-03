@@ -12,6 +12,7 @@ final class Approvals
         'expense' => 'Expense approval',
         'waiver' => 'Penalty / interest / fee waiver',
         'reversal' => 'Payment reversal',
+        'withdrawal' => 'Cash transfer or withdrawal between accounts',
         'eod_variance' => 'End-of-Day cash variance (total absolute)',
     ];
 

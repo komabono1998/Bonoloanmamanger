@@ -39,6 +39,7 @@ class Gl
             '4100' => ['Interest Income', 'income', 'Interest received'],
             '4200' => ['Fee Income', 'income', 'Processing, application, inspection and other fees received'],
             '4300' => ['Penalty Income', 'income', 'Penalties received'],
+            '4900' => ['Other Income', 'income', 'Receipts that are not loan repayments: forms, membership, donations, bank interest'],
             '5300' => ['Waivers and Write-offs', 'expense', 'Principal waived or written off'],
             '5800' => ['General Expenses', 'expense', 'Operating expenses without a category account'],
             '5900' => ['Cash Over / Short', 'expense', 'Counted cash differing from expected cash'],
@@ -169,6 +170,7 @@ class Gl
                 };
                 $counter = match (true) {
                     $m['ref_type'] === 'expense' => (function () use ($m) { $cat = val('SELECT category_id FROM expenses WHERE id = ?', [$m['ref_id']]); return $cat ? self::expenseAccount((int)$cat) : self::acct('5800'); })(),
+                    $m['ref_type'] === 'other_receipt' => self::acct($m['reference'] === 'capital' ? '3100' : '4900'),
                     $m['ref_type'] === 'payment' => self::acct('1950'),
                     $m['ref_type'] === 'disbursement' => self::acct('1900'),
                     $m['ref_type'] === 'customer_credit' => self::acct('2200'),

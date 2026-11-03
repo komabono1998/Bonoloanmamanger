@@ -90,6 +90,8 @@ final class Cash
             $bd = posting_date($branch);
             $active = val("SELECT COUNT(*) FROM cashier_sessions WHERE branch_id = ? AND cashier_id = ? AND business_date = ? AND status IN ('Open','Submitted','Investigation')", [$branch, uid(), $bd]);
             must(!$active, 'You already have an active cashier session for this business date.');
+            $asg = CashBook::todays(uid(), $branch, $bd);
+            if (setting('cashier_assignment_required') === '1') must($asg !== null, 'You have not been assigned to a till for this business date. Ask a manager to assign you.');
             $last = self::lastClosingCash(uid());
             if ($last !== null && $last !== $float) {
                 must($note !== '', 'The opening float (' . ugx($float) . ') differs from your last closing cash (' . ugx($last) . '). Please explain the difference.');
@@ -98,6 +100,7 @@ final class Cash
                 'branch_id' => $branch, 'session_no' => 'TL-' . branch_row($branch)['code'] . '-' . str_replace('-', '', $bd) . '-' . str_pad((string)next_seq('till-' . $branch . '-' . $bd), 3, '0', STR_PAD_LEFT),
                 'cashier_id' => uid(), 'business_date' => $bd, 'opened_at' => now(), 'opening_float' => $float, 'opening_confirmed' => 1, 'status' => 'Open',
             ]);
+            if ($asg) update('cashier_assignments', ['status' => 'Opened', 'session_id' => $id], 'id = :id', ['id' => $asg['id']]);
             if ($float > 0) {
                 self::record(['session' => $id, 'direction' => 1, 'amount' => $float, 'category' => 'float', 'method' => 'Cash',
                     'ref_type' => 'session', 'ref_id' => $id, 'description' => 'Opening float', 'bd' => $bd, 'branch' => $branch]);

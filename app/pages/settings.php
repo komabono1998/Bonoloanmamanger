@@ -42,6 +42,7 @@ $GROUPS = [
         'account_prefix' => ['Loan account number prefix', 'text'], 'max_restructures' => ['Most times a loan may be rescheduled or restructured (0 = no limit)', 'number'],
         'refinance_allowed' => ['Refinancing a loan with a new loan', 'select', ['0' => 'Not permitted', '1' => 'Permitted (a new loan pays off the old one)']],
         'writeoff_after_days' => ['A loan may be written off after it has been overdue for (days)', 'number'], 'early_rebate_flat' => ['Early settlement of flat-rate loans', 'select', ['0' => 'Full interest is still due', '1' => 'Rebate the interest of instalments not yet due']],
+        'cashier_assignment_required' => ['A cashier must be assigned before opening a till', 'select', ['0' => 'No: any cashier may open a till', '1' => 'Yes: a manager assigns the cashier to the business day first']],
         'guarantor_max_active' => ['Most open loans one person may guarantee (0 = no limit)', 'number'],
         'wf_collateral' => ['Collateral / security', 'select', ['none' => 'Not taken by this product', 'optional' => 'Optional (unsecured lending allowed)', 'required' => 'Required: accepted security or an authorised exception']],
         'wf_allow_exceptions' => ['Allow an authorised exception to mandatory guarantor / collateral requirements', 'checkbox', 'The exception needs a documented reason and an approver who did not originate the application. If OFF, the requirements cannot be bypassed.'],

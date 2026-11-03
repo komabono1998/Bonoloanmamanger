@@ -1639,6 +1639,74 @@ set_setting('sms_enabled', '0', 1);
 eq(Sms::guarantorNotice($nl, $gx), false, 'no guarantor SMS is sent while SMS is switched off');
 q("UPDATE loans SET status = 'Active', overdue_since = NULL, collection_status = 'Not Due' WHERE id = ?", [$nl]);
 
+// ============================================================ cash management: daily cashbook, other receipts, authorized transfers, shortages, cashier assignment
+section('Cashbook: daily statement, other receipts, authorized transfers, shortages and cashier assignment');
+as_('admin');
+$tillDay = CashBook::daily($bdA, $bdA, 'till');
+ok($tillDay['days'] && $tillDay['days'][0]['repayments'] >= 1000000, 'the daily cashbook shows the loan repayments of the day');
+$d0 = $tillDay['days'][0];
+eq($d0['closing'], $d0['opening'] + $d0['repayments'] + $d0['other_receipts'] + $d0['transfers_in'] - $d0['disbursements'] - $d0['expenses'] - $d0['transfers_out'] - $d0['other_payments'], 'the expected closing balance is worked out automatically: opening plus receipts less payments');
+$mmAll = CashBook::daily('2000-01-01', '2099-12-31', 'mobile');
+eq($mmAll['closing'], (int)val("SELECT COALESCE(SUM(m.direction*m.amount),0) FROM cash_movements m JOIN cash_accounts a ON a.id = m.account_id WHERE a.type = 'mobile'"), 'the mobile-money cashbook closes at the balance of the wallets');
+throws(fn() => CashBook::daily($bdA, $bdA, 'cheque'), 'Choose which cash', 'an unknown cash type is refused');
+throws(fn() => CashBook::daily('2026-12-31', '2026-01-01', 'till'), 'after the end date', 'a period that ends before it starts is refused');
+
+as_('admin');
+Approvals::setLimit('withdrawal', $A, 100000);
+as_('fo');
+$mmBal = Cash::accountBalance($mm);
+throws(fn() => CashBook::receipt(0, 'Bank interest', $mm, 'X', 'x'), 'greater than zero', 'a receipt needs an amount');
+throws(fn() => CashBook::receipt(5000, 'Winnings', $mm, 'X', 'x'), 'what the money is for', 'a receipt needs one of the listed purposes');
+CashBook::receipt(10000, 'Bank interest', $mm, 'INT-T11', 'Quarter interest');
+eq(Cash::accountBalance($mm), $mmBal + 10000, 'an other-cash receipt lands in the account');
+$or = row("SELECT * FROM cash_movements WHERE ref_type = 'other_receipt' ORDER BY id DESC LIMIT 1");
+eq([$or['category'], (int)$or['direction'], $or['reference']], ['adjustment', 1, 'INT-T11'], 'the receipt is recorded as a cash-in entry');
+$mmDay = CashBook::daily($bdA, $bdA, 'mobile');
+ok($mmDay['days'][0]['other_receipts'] >= 10000, 'other receipts appear on their own line of the cashbook');
+
+$safeA = (int)val("SELECT id FROM cash_accounts WHERE branch_id = ? AND type = 'safe' LIMIT 1", [$A]);
+throws(fn() => CashBook::requestTransfer($mm, $mm, 1000, 'same'), 'two different accounts', 'a transfer needs two different accounts');
+throws(fn() => CashBook::requestTransfer($mm, $safeA, 900000000, 'too much'), 'holds only', 'a transfer cannot exceed what the account holds');
+$tr = CashBook::requestTransfer($mm, $safeA, 300000, 'Withdraw to the safe for floats', 'WD-T11');
+eq(val('SELECT status FROM cash_transfer_requests WHERE id = ?', [$tr]), 'Pending', 'a transfer request waits for authorization');
+eq(Cash::accountBalance($mm), $mmBal + 10000, 'nothing moves before it is authorized');
+$threw = false; try { CashBook::decideTransfer($tr, true, ''); } catch (AppError $e) { $threw = true; }
+ok($threw, 'the person who requested a transfer cannot authorize it');
+as_('bm');
+throws(fn() => CashBook::decideTransfer($tr, true, ''), 'COO', 'above the Branch Manager limit the COO must authorize');
+as_('coo', $A);
+$safeBefore = Cash::accountBalance($safeA);
+CashBook::decideTransfer($tr, true, 'Approved');
+eq([val('SELECT status FROM cash_transfer_requests WHERE id = ?', [$tr]), Cash::accountBalance($mm), Cash::accountBalance($safeA)], ['Completed', $mmBal + 10000 - 300000, $safeBefore + 300000], 'an authorized transfer moves the money out of one account and into the other');
+as_('admin');
+Approvals::setLimit('withdrawal', $A, null);
+$tr2 = CashBook::requestTransfer($mm, $safeA, 5000, 'Small one');
+as_('bm');
+CashBook::decideTransfer($tr2, false, 'Not needed');
+eq(val('SELECT status FROM cash_transfer_requests WHERE id = ?', [$tr2]), 'Rejected', 'a rejected transfer moves nothing');
+as_('admin');
+$safeB = (int)val("SELECT id FROM cash_accounts WHERE branch_id = ? AND type = 'safe' LIMIT 1", [$B]);
+if ($safeB) {
+    $tr3 = CashBook::requestTransfer($mm, $safeB, 50000, 'Support the Gulu branch');
+    as_('coo', $A);
+    CashBook::decideTransfer($tr3, true, 'OK');
+    eq(Cash::accountBalance($safeB) >= 50000, true, 'money can be transferred to another branch');
+}
+
+as_('fo');
+$vr = CashBook::variances('2000-01-01', '2099-12-31');
+eq($vr['net'], $vr['excess'] - $vr['shortage'], 'shortages and excess are totalled separately and netted');
+ok(count($vr['rows']) === (int)val('SELECT COUNT(*) FROM cashier_sessions WHERE counted_cash IS NOT NULL AND variance <> 0'), 'every till that counted differently is listed');
+
+$tomorrow = Calc::addDays($bdA, 1);
+$as = CashBook::assign($U['cash'], $tomorrow, 200000, 'Counter 1', 'Morning shift');
+eq([val('SELECT status FROM cashier_assignments WHERE id = ?', [$as]), (int)val('SELECT float_amount FROM cashier_assignments WHERE id = ?', [$as])], ['Assigned', 200000], 'a cashier can be assigned to a till with an opening float');
+throws(fn() => CashBook::assign($U['cash'], $tomorrow, 100000), 'already assigned', 'a cashier is assigned once a day');
+throws(fn() => CashBook::assign($U['lo'], $tomorrow, 0), 'cannot work a till', 'only people who can work a till can be assigned');
+throws(fn() => CashBook::assign($U['cash'], Calc::addDays($bdA, -3), 0), 'passed', 'a date that has passed cannot be assigned');
+CashBook::cancelAssignment($as);
+eq(val('SELECT status FROM cashier_assignments WHERE id = ?', [$as]), 'Cancelled', 'an assignment can be cancelled before it is used');
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();

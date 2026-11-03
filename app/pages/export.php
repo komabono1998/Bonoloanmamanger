@@ -3,7 +3,49 @@
 $kind = get('kind');
 $format = get('format', 'csv') === 'xls' ? 'xls' : 'csv';
 
+/** Send one table in the chosen format (used by the cashbook downloads). */
+function export_table_download(string $fmt, string $title, array $cols, array $rows, array $totals, array $lines, string $file, string $logKind): void
+{
+    must(in_array($fmt, ['pdf', 'xlsx', 'xls', 'csv', 'doc', 'json'], true), 'Unknown download format.');
+    $def = ['id' => $logKind, 'title' => $title, 'cat' => 'D', 'filters' => '', 'note' => '', 'available' => true, 'info' => ''];
+    $run = ['rep' => ['cols' => $cols, 'rows' => $rows, 'totals' => $totals, 'note' => ''], 'total' => count($rows), 'shown' => count($rows), 'applicable' => []];
+    insert('export_history', ['at' => now(), 'user_id' => uid(), 'kind' => $logKind, 'format' => $fmt, 'rows_total' => count($rows)]);
+    audit('Data exported', 'Export', 'export', $logKind, null, count($rows) . ' rows (' . $fmt . ')');
+    while (ob_get_level() > 0) ob_end_clean();
+    header('X-Content-Type-Options: nosniff');
+    $p = ReportRun::params([]);
+    switch ($fmt) {
+        case 'pdf': header('Content-Type: application/pdf'); header('Content-Disposition: attachment; filename="' . $file . '.pdf"'); echo ReportRun::pdf($def, $run, $lines); break;
+        case 'xlsx': header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); header('Content-Disposition: attachment; filename="' . $file . '.xlsx"'); echo ReportRun::xlsx($def, $run, $lines); break;
+        case 'xls': header('Content-Type: application/vnd.ms-excel; charset=utf-8'); header('Content-Disposition: attachment; filename="' . $file . '.xls"'); echo ReportRun::xls($def, $run, $lines); break;
+        case 'doc': header('Content-Type: application/msword; charset=utf-8'); header('Content-Disposition: attachment; filename="' . $file . '.doc"'); echo ReportRun::doc($def, $run, $lines); break;
+        case 'json': header('Content-Type: application/json; charset=utf-8'); header('Content-Disposition: attachment; filename="' . $file . '.json"'); echo ReportRun::json($def, $p, $run, $lines); break;
+        default: header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename="' . $file . '.csv"'); echo ReportRun::csv($def, $run, $lines);
+    }
+    exit;
+}
+
 $data = null; $name = 'export';
+if ($kind === 'cashbook') {   // the daily cashbook in any format
+    must(can('expense.view') || can('payment.view'), 'You do not have permission to perform this action.');
+    require_perm('report.export');
+    $from = is_date(get('from')) ? get('from') : reporting_date(); $to = is_date(get('to')) ? get('to') : $from;
+    $basis = isset(CashBook::BASES[get('basis')]) ? get('basis') : 'till';
+    $book = CashBook::daily($from, $to, $basis, branch_filter_ids((int)get('branch')));
+    $cols = ['date' => ['Date', 'date'], 'opening' => ['Opening balance', 'money'], 'repayments' => ['Loan repayments', 'money'], 'other_receipts' => ['Other cash receipts', 'money'], 'transfers_in' => ['Transfers in', 'money'], 'disbursements' => ['Loan disbursements', 'money'],
+        'expenses' => ['Operational expenses', 'money'], 'transfers_out' => ['Transfers out', 'money'], 'other_payments' => ['Other payments', 'money'], 'closing' => ['Expected closing balance', 'money'], 'counted' => ['Counted', 'money'], 'difference' => ['Difference', 'money']];
+    $lines = [business_name(), 'Daily cashbook · ' . CashBook::BASES[$basis], 'Period ' . fmt_date($from) . ' to ' . fmt_date($to), 'Opening balance ' . ugx($book['opening']) . ' · expected closing balance ' . ugx($book['closing']), 'Generated on ' . fmt_dt(now()) . ' by ' . user()['full_name'] . ' (' . user()['role'] . ')'];
+    export_table_download((string)get('format', 'pdf'), 'Daily Cashbook', $cols, $book['days'], ['repayments', 'other_receipts', 'transfers_in', 'disbursements', 'expenses', 'transfers_out', 'other_payments'], $lines, 'Cashbook_' . $basis . '_' . $from . '_to_' . $to, 'cashbook:' . $basis);
+}
+if ($kind === 'cashvariance') {   // cash shortages and excess in any format
+    must(can('till.reconcile') || can('eod.view') || can('expense.view'), 'You do not have permission to perform this action.');
+    require_perm('report.export');
+    $from = is_date(get('from')) ? get('from') : date('Y-m-01', strtotime(reporting_date())); $to = is_date(get('to')) ? get('to') : reporting_date();
+    $vr = CashBook::variances($from, $to, branch_filter_ids((int)get('branch')));
+    $cols = ['business_date' => ['Date', 'date'], 'session_no' => 'Till', 'cashier' => 'Cashier', 'branch' => 'Branch', 'expected_cash' => ['Expected', 'money'], 'counted_cash' => ['Counted', 'money'], 'variance' => ['Difference (shortage negative)', 'money'], 'status' => 'Status', 'variance_reason' => 'Explanation'];
+    $lines = [business_name(), 'Cash shortages and excess', 'Period ' . fmt_date($from) . ' to ' . fmt_date($to), 'Shortages ' . ugx($vr['shortage']) . ' · Excess ' . ugx($vr['excess']) . ' · Net ' . ugx($vr['net']), 'Generated on ' . fmt_dt(now()) . ' by ' . user()['full_name'] . ' (' . user()['role'] . ')'];
+    export_table_download((string)get('format', 'pdf'), 'Cash Shortages and Excess', $cols, $vr['rows'], ['variance'], $lines, 'Cash_Variances_' . $from . '_to_' . $to, 'cashvariance');
+}
 if ($kind === 'report') {
     require_perm('report.export');
     $key = strtoupper((string)get('r'));

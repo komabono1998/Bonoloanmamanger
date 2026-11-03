@@ -3,6 +3,11 @@ $title = 'Cashier & till';
 $a = get('a');
 $tab = get('tab', can('till.use') ? 'my' : 'sessions');
 
+if ($a === 'assign') post_action(function () {
+    CashBook::assign((int)post('user_id'), post('business_date'), parse_money(post('float_amount') ?: '0', 'Opening float', true), post('till_label'), post('note'));
+    return ['Cashier assigned.', url('till', ['tab' => 'assignments'])];
+});
+if ($a === 'unassign') post_action(function () { CashBook::cancelAssignment((int)post('id')); return ['Assignment cancelled.', url('till', ['tab' => 'assignments'])]; });
 if ($a === 'fund') post_action(function () {
     Cash::fundAccount((int)post('account_id'), parse_money(post('amount'), 'Amount'), post('kind'), clean(post('reason')));
     return ['Recorded.', url('till', ['tab' => 'accounts'])];
@@ -40,6 +45,7 @@ $tabs = [];
 if (can('till.use')) $tabs['my'] = 'My till';
 if (can('till.reconcile') || can('eod.view')) $tabs['sessions'] = 'All sessions & reconciliation';
 if (can('till.reconcile')) $tabs['accounts'] = 'Safe, bank & mobile accounts';
+if (can('till.reconcile')) $tabs['assignments'] = 'Cashier assignment';
 tabs($tabs, $tab);
 if ($tab === 'accounts' && can('till.reconcile')) {
     $accs = rows("SELECT a.*, b.name AS branch FROM cash_accounts a JOIN branches b ON b.id = a.branch_id WHERE a.active = 1 AND " . branch_scope('a.branch_id') . ' ORDER BY b.name, a.id');
@@ -58,6 +64,23 @@ if ($tab === 'accounts' && can('till.reconcile')) {
     echo '<div class="form-actions">'; submit_btn('Record entry'); echo '</div>'; form_close(); echo '</div>';
     return;
 }
+if ($tab === 'assignments' && can('till.reconcile')) {
+    $cashiers = user_options('till.use');
+    echo '<div class="card"><h2>Assign a cashier to a till</h2><p class="muted">Say who works a till on which business date and with what opening float. The cashier then opens the till with that float. ' . (setting('cashier_assignment_required') === '1' ? '<b>A cashier cannot open a till without an assignment.</b>' : 'Assignment is optional at the moment (Settings → Cash).') . '</p>';
+    form_open(url('till', ['a' => 'assign', 'tab' => 'assignments']));
+    field('user_id', 'Cashier', ['type' => 'select', 'options' => $cashiers, 'required' => true, 'blank' => 'Select…', 'span' => 2]);
+    field('business_date', 'Business date', ['type' => 'date', 'value' => current_bd() ?: reporting_date(), 'required' => true]);
+    field('float_amount', 'Opening float (UGX)', ['type' => 'money']);
+    field('till_label', 'Till / counter name');
+    field('note', 'Note', ['span' => 2]);
+    echo '<div class="form-actions">'; submit_btn('Assign'); echo '</div>'; form_close(); echo '</div>';
+    $as = rows("SELECT a.*, u.full_name, m.full_name AS by_name FROM cashier_assignments a JOIN users u ON u.id = a.user_id JOIN users m ON m.id = a.assigned_by WHERE " . branch_scope('a.branch_id') . ' ORDER BY a.business_date DESC, a.id DESC LIMIT 60');
+    echo '<div class="card"><h2>Assignments</h2>';
+    data_table(['business_date' => ['Business date', 'date'], 'full_name' => 'Cashier', 'till_label' => 'Till', 'float_amount' => ['Opening float', 'money'], 'status' => ['Status', 'badge'], 'by_name' => 'Assigned by', 'note' => 'Note',
+        'act' => ['', fn($r) => $r['status'] === 'Assigned' ? '<form method="post" action="' . e(url('till', ['a' => 'unassign', 'tab' => 'assignments'])) . '" data-confirm="Cancel this assignment?">' . csrf_field() . '<input type="hidden" name="id" value="' . (int)$r['id'] . '"><button class="btn sm danger" type="submit">Cancel</button></form>' : '']], $as, ['class' => 'nofilter', 'empty' => 'No assignments yet.']);
+    echo '</div>';
+    return;
+}
 $bd = current_bd();
 
 if ($tab === 'my' && can('till.use')) {
@@ -66,9 +89,12 @@ if ($tab === 'my' && can('till.use')) {
     $latest = row("SELECT * FROM cashier_sessions WHERE branch_id = ? AND cashier_id = ? AND business_date = ? ORDER BY id DESC LIMIT 1", [branch_id(), uid(), $bd]);
     if (!$s && (!$latest || $latest['status'] === 'Reconciled')) {
         $last = Cash::lastClosingCash(uid());
+        $asg = CashBook::todays((int)uid(), branch_id(), $bd);
+        if ($asg) echo '<div class="notice info">You are assigned to a till today' . ($asg['till_label'] ? ' (' . e($asg['till_label']) . ')' : '') . ' with an opening float of <b>' . ugx($asg['float_amount']) . '</b>.</div>';
+        elseif (setting('cashier_assignment_required') === '1') echo '<div class="notice bad">You have not been assigned to a till for today. Ask a manager to assign you before you open it.</div>';
         echo '<div class="card"><h2>Open your till</h2><p class="muted">Count the opening float in front of a witness and confirm it. ' . ($last !== null ? 'Your last reconciled closing cash was <b>' . ugx($last) . '</b>.' : '') . '</p>';
         form_open(url('till', ['a' => 'open']));
-        field('opening_float', 'Opening float counted (UGX)', ['type' => 'money', 'value' => $last ?? 0, 'required' => true]);
+        field('opening_float', 'Opening float counted (UGX)', ['type' => 'money', 'value' => $asg ? $asg['float_amount'] : ($last ?? 0), 'required' => true]);
         field('note', 'Explanation (needed if different from last closing cash)', ['span' => 2]);
         field('confirmed', 'I confirm the opening cash has been counted', ['type' => 'checkbox', 'span' => 1]);
         echo '<div class="form-actions">'; submit_btn('Open till'); echo '</div>'; form_close(); echo '</div>';
