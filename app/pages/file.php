@@ -5,6 +5,7 @@ if (!$att) { http_response_code(404); throw new AppError('File not found.'); }
 $need = match ($att['entity_type']) {
     'client', 'guarantor' => 'client.view',
     'loan', 'security' => 'loan.view',
+    'expense' => 'expense.view',
     'business', 'user' => 'dashboard.view',
     default => 'loan.view',
 };

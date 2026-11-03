@@ -16,6 +16,20 @@ if ($a === 'transfer_decide') post_action(function () {
     CashBook::decideTransfer((int)post('id'), $ok, clean(post('note')));
     return $ok ? 'Transfer authorized and posted to both accounts.' : 'Transfer rejected.';
 });
+if ($a === 'set_budget') post_action(function () {
+    Expenses::setBudget((int)post('branch_id'), (int)post('category_id'), trim((string)post('budget_month')), parse_money(post('amount'), 'Budget', true));
+    return 'Budget saved.';
+});
+if ($a === 'seed_categories') post_action(function () { $n = Expenses::seedCategories(); return [$n ? $n . ' standard categories added.' : 'All the standard categories already exist.', url('cashbook', ['tab' => 'categories'])]; });
+if ($a === 'expense_doc') post_action(function () {
+    $xid = (int)get('id');
+    $e = Cash::expense($xid);
+    must(can('expense.create'), 'You do not have permission to perform this action.');
+    $kind = post('kind');
+    must(isset(Expenses::DOC_KINDS[$kind]), 'Choose what you are uploading.');
+    must((bool)save_upload('doc', 'expense', $xid, $kind), 'Choose a file to upload.');
+    return ['Document uploaded.', url('cashbook', ['a' => 'view', 'id' => $xid])];
+});
 if ($a === 'add') post_action(function () {
     $id = Cash::addExpense($_POST);
     return 'Expense ' . val('SELECT expense_no FROM expenses WHERE id = ?', [$id]) . ' recorded (' . val('SELECT status FROM expenses WHERE id = ?', [$id]) . ').';
@@ -34,8 +48,37 @@ if ($a === 'category') post_action(function () {
     return 'Category added.';
 });
 
+if ($a === 'view') {
+    $xid = (int)get('id');
+    $e = Cash::expense($xid);
+    $cname = (string)val('SELECT name FROM expense_categories WHERE id = ?', [$e['category_id']]);
+    page_head($e['expense_no'] . ' · ' . $cname, btn('All expenses', url('cashbook', ['tab' => 'expenses'])) . ($e['status'] === 'Paid' ? btn('Payment voucher', url('print', ['doc' => 'expensevoucher', 'id' => $xid]), 'primary') : ''), $e['description']);
+    $ent = (string)val('SELECT full_name FROM users WHERE id = ?', [$e['entered_by']]);
+    $apr = $e['approved_by'] ? (string)val('SELECT full_name FROM users WHERE id = ?', [$e['approved_by']]) : '';
+    echo '<div class="kpis">' . kpi('Status', badge($e['status'])) . kpi('Amount', ugx($e['amount'])) . kpi('Paid by', e($e['method']), $e['account_id'] ? (string)val('SELECT name FROM cash_accounts WHERE id = ?', [$e['account_id']]) : '') . ($e['over_budget'] ? kpi('Budget', 'Over', 'took the category over its monthly budget', 'warn') : '') . '</div>';
+    echo '<div class="card"><h2>Details</h2>';
+    desc_list(['Expense no.' => e($e['expense_no']), 'Category' => e($cname), 'Description' => e($e['description']), 'Paid to' => e($e['payee']), 'Reference' => e($e['reference']), 'Business date' => e(fmt_date($e['business_date'])),
+        'Entered by' => e($ent), 'Approved by' => e($apr), 'Authority needed' => e((string)$e['required_authority']), 'Paid on' => $e['paid_business_date'] ? e(fmt_date($e['paid_business_date'])) : '', 'Branch' => e(branch_name((int)$e['branch_id'])), 'Reversal / rejection reason' => e($e['reversal_reason'])], 3);
+    echo '</div>';
+    $docs = rows("SELECT a.*, u.full_name AS up_by FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by WHERE a.entity_type = 'expense' AND a.entity_id = ? ORDER BY a.id DESC", [$xid]);
+    echo '<div class="card"><h2>Receipts and supporting documents</h2>';
+    data_table(['original_name' => ['File', fn($r) => '<a target="_blank" href="' . e(attachment_url((int)$r['id'])) . '">' . e($r['original_name']) . '</a>'], 'kind' => ['Kind', fn($r) => e(Expenses::DOC_KINDS[$r['kind']] ?? $r['kind'])], 'uploaded_at' => ['Uploaded', 'dt'], 'up_by' => 'By'], $docs, ['class' => 'nofilter', 'empty' => 'No receipt uploaded yet.']);
+    if (can('expense.create') && !in_array($e['status'], ['Rejected', 'Reversed'], true)) {
+        form_open(url('cashbook', ['a' => 'expense_doc', 'id' => $xid]), ['upload' => true]);
+        field('kind', 'Kind', ['type' => 'select', 'options' => Expenses::DOC_KINDS]);
+        field('doc', 'File (PDF or image, max 5 MB)', ['type' => 'file', 'span' => 2]);
+        echo '<div class="form-actions">'; submit_btn('Upload'); echo '</div>'; form_close();
+    }
+    echo '</div>';
+    $hist = rows("SELECT l.at, l.action, l.username, l.reason, l.new_value FROM audit_logs l WHERE l.record_type = 'expense' AND l.record_id = ? ORDER BY l.id", [(string)$xid]);
+    echo '<div class="card"><h2>History</h2>';
+    data_table(['at' => ['When', 'dt'], 'action' => 'What happened', 'username' => 'By', 'new_value' => 'Detail', 'reason' => 'Reason'], $hist, ['class' => 'nofilter', 'empty' => 'No history.']);
+    echo '</div>';
+    return;
+}
+
 page_head('Expenses & cashbook', '', 'Loan principal is never treated as an expense, and repayments are split into principal, interest, fees and penalties.');
-$tabs = ['daily' => 'Daily cashbook', 'expenses' => 'Expenses', 'new' => 'Record expense', 'receipt' => 'Other receipts', 'transfers' => 'Transfers & withdrawals', 'shortages' => 'Shortages & excess', 'cashbook' => 'All entries'];
+$tabs = ['daily' => 'Daily cashbook', 'expenses' => 'Expenses', 'new' => 'Record expense', 'summary' => 'Expense summaries', 'budget' => 'Budgets', 'receipt' => 'Other receipts', 'transfers' => 'Transfers & withdrawals', 'shortages' => 'Shortages & excess', 'cashbook' => 'All entries'];
 if (!can('till.use') && !can('till.reconcile')) unset($tabs['receipt']);
 if (!can('expense.create')) unset($tabs['new']);
 if (can('settings.manage')) $tabs['categories'] = 'Categories';
@@ -46,13 +89,17 @@ if ($tab === 'new') {
     $cats = []; foreach (rows('SELECT id, name FROM expense_categories WHERE active = 1 ORDER BY name') as $c) $cats[$c['id']] = $c['name'];
     $lim = setting_int('expense_approval_limit');
     echo '<div class="card"><h2>Record an operating expense</h2><p class="muted">Expenses up to ' . ugx($lim) . ' are paid immediately; larger amounts wait for approval. Cash expenses come out of your open till.</p>';
-    form_open(url('cashbook', ['a' => 'add', 'tab' => 'expenses']));
+    form_open(url('cashbook', ['a' => 'add', 'tab' => 'expenses']), ['upload' => true]);
     echo token_field();
     field('category_id', 'Category', ['type' => 'select', 'options' => $cats, 'blank' => true, 'required' => true]);
     field('description', 'Description', ['required' => true, 'span' => 2]);
     field('amount', 'Amount (UGX)', ['type' => 'money', 'required' => true]);
     field('method', 'Paid by', ['type' => 'select', 'options' => array_combine(Payments::METHODS, Payments::METHODS)]);
+    $xa = []; foreach (rows("SELECT id, name, type FROM cash_accounts WHERE branch_id = ? AND type IN ('bank','mobile') AND active = 1 ORDER BY type, name", [branch_id()]) as $ac) $xa[$ac['id']] = $ac['name'] . ' (' . ($ac['type'] === 'bank' ? 'bank' : 'mobile money') . ')';
+    field('payee', 'Paid to (supplier or person)');
+    field('account_id', 'Pay from account (bank / mobile money)', ['type' => 'select', 'options' => $xa, 'blank' => 'Default account for the method']);
     field('reference', 'Supporting reference (invoice / receipt no.)', ['span' => 2]);
+    field('receipt', 'Receipt or invoice (photo or PDF)', ['type' => 'file', 'span' => 2]);
     echo '<div class="form-actions">'; submit_btn('Save expense'); echo '</div>'; form_close(); echo '</div>';
 }
 
@@ -79,7 +126,7 @@ if ($tab === 'expenses') {
             if ($r['status'] === 'Approved' && can('expense.approve')) $o .= $f('reject', 'Reject', 'danger', true);
             if ($r['status'] === 'Paid' && can('expense.approve')) $o .= $f('reverse', 'Reverse', 'danger', true, 'Reverse this expense? The original stays on record.');
             return $o;
-        }]], $list, ['empty' => 'No expenses in this period.', 'totals' => ['amount']]);
+        }]], $list, ['empty' => 'No expenses in this period.', 'totals' => ['amount'], 'link' => fn($r) => url('cashbook', ['a' => 'view', 'id' => $r['id']])]);
 }
 
 if ($tab === 'daily') {
@@ -205,8 +252,53 @@ if ($tab === 'cashbook') {
     echo '</div>';
 }
 
+if ($tab === 'budget') {
+    $month = preg_match('/^\d{4}-\d{2}$/', (string)get('month')) ? get('month') : substr(reporting_date(), 0, 7);
+    $only = branch_filter_ids((int)get('branch'));
+    $mon = Expenses::monitor($month, $only);
+    $totB = array_sum(array_map(fn($r) => (int)$r['budget'], $mon)); $totU = array_sum(array_map(fn($r) => $r['paid'] + $r['committed'], $mon));
+    $over = count(array_filter($mon, fn($r) => $r['state'] === 'Over budget'));
+    echo '<div class="card"><h2>Budget monitoring</h2>';
+    filter_bar(['month' => ['label' => 'Month (YYYY-MM)', 'placeholder' => '2026-11']] + (count(accessible_branch_ids()) > 1 ? ['branch' => ['label' => 'Branch', 'type' => 'select', 'all' => 'All my branches', 'options' => branch_options()]] : []), ['month' => $month, 'branch' => get('branch')], 'cashbook', ['tab' => 'budget']);
+    echo '<div class="kpis">' . kpi('Budget for ' . $month, ugx($totB), 'all categories that have a budget') . kpi('Spent or committed', ugx($totU), 'paid, plus recorded but not yet paid', $totB && $totU > $totB ? 'bad' : '')
+        . kpi('Categories over budget', num($over), '', $over ? 'bad' : 'ok') . '</div>';
+    data_table(['category' => 'Category', 'budget' => ['Budget', 'money'], 'paid' => ['Paid', 'money'], 'committed' => ['Committed', 'money'], 'remaining' => ['Remaining', 'money'], 'pct' => ['Used', fn($r) => $r['pct'] === null ? '—' : e($r['pct']) . '%'], 'state' => ['Status', fn($r) => $r['state'] === 'Over budget' ? badge('Overdue') . ' Over budget' : ($r['state'] === 'Near the limit' ? badge('Pending') . ' Near the limit' : e($r['state']))]],
+        $mon, ['class' => 'nofilter']);
+    echo '<p class="muted">A budget is set per category, for one month or as a standing monthly amount, for one branch or for every branch. Committed means recorded but not yet paid. ' . (setting('expense_budget_control') === '1' ? 'An expense that takes a category over its budget needs approval.' : 'An expense that takes a category over its budget is allowed with a warning (Settings → Cash).') . '</p></div>';
+    if (can_any('settings.manage|expense.approve')) {
+        $cats = []; foreach (rows('SELECT id, name FROM expense_categories WHERE active = 1 ORDER BY name') as $c) $cats[$c['id']] = $c['name'];
+        echo '<div class="card"><h2>Set a budget</h2>';
+        form_open(url('cashbook', ['a' => 'set_budget', 'tab' => 'budget', 'month' => $month]));
+        field('category_id', 'Category', ['type' => 'select', 'options' => $cats, 'required' => true, 'blank' => 'Select…']);
+        field('branch_id', 'Branch', ['type' => 'select', 'options' => branch_options(), 'blank' => 'Every branch']);
+        field('budget_month', 'Month (YYYY-MM, or * for every month)', ['value' => $month]);
+        field('amount', 'Monthly budget (UGX)', ['type' => 'money', 'required' => true]);
+        echo '<div class="form-actions">'; submit_btn('Save budget'); echo '</div>'; form_close(); echo '</div>';
+    }
+}
+
+if ($tab === 'summary') {
+    $from = is_date(get('from')) ? get('from') : date('Y-m-01', strtotime(reporting_date())); $to = is_date(get('to')) ? get('to') : reporting_date();
+    $by = in_array(get('by'), ['day', 'month', 'category', 'branch'], true) ? get('by') : 'day';
+    $only = branch_filter_ids((int)get('branch'));
+    $rows = Expenses::summary($from, $to, $by, $only);
+    $titles = ['day' => 'Day', 'month' => 'Month', 'category' => 'Category', 'branch' => 'Branch'];
+    $dl = '';
+    if (can('report.export')) {
+        $dl = '<details class="dl"><summary class="btn sm primary">' . icon('download', 14) . ' Download</summary><div class="dl-menu">';
+        foreach (ReportRun::FORMATS as $fk => [$fl, $fi]) $dl .= '<a href="' . e(url('export', ['kind' => 'expensesummary', 'format' => $fk, 'from' => $from, 'to' => $to, 'by' => $by, 'branch' => get('branch')])) . '">' . icon($fi, 15) . ' ' . e($fl) . '</a>';
+        $dl .= '</div></details>';
+    }
+    echo '<div class="card"><div class="card-h"><h2>Expense summary</h2><span>' . $dl . '</span></div>';
+    filter_bar(['from' => ['label' => 'From', 'type' => 'date'], 'to' => ['label' => 'To', 'type' => 'date'], 'by' => ['label' => 'Group by', 'type' => 'select', 'options' => $titles]] + (count(accessible_branch_ids()) > 1 ? ['branch' => ['label' => 'Branch', 'type' => 'select', 'all' => 'All my branches', 'options' => branch_options()]] : []), ['from' => $from, 'to' => $to, 'by' => $by, 'branch' => get('branch')], 'cashbook', ['tab' => 'summary']);
+    $tot = array_sum(array_column($rows, 'total'));
+    echo '<div class="kpis">' . kpi('Paid in the period', ugx($tot), array_sum(array_column($rows, 'n')) . ' expense(s)') . kpi('Cash', ugx(array_sum(array_column($rows, 'cash')))) . kpi('Bank', ugx(array_sum(array_column($rows, 'bank')))) . kpi('Mobile money', ugx(array_sum(array_column($rows, 'mobile')))) . '</div>';
+    data_table(['grp' => [$titles[$by], $by === 'day' ? 'date' : 'text'], 'n' => ['Expenses', 'num'], 'total' => ['Total', 'money'], 'cash' => ['Cash', 'money'], 'bank' => ['Bank', 'money'], 'mobile' => ['Mobile money', 'money']], $rows, ['class' => 'nofilter', 'totals' => ['n', 'total', 'cash', 'bank', 'mobile'], 'empty' => 'No expenses were paid in this period.']);
+    echo '</div>';
+}
+
 if ($tab === 'categories' && can('settings.manage')) {
-    echo '<div class="grid g2"><div class="card"><h2>Expense categories</h2>';
+    echo '<div class="grid g2"><div class="card"><h2>Expense categories</h2><form method="post" action="' . e(url('cashbook', ['a' => 'seed_categories', 'tab' => 'categories'])) . '" style="margin-bottom:.6rem">' . csrf_field() . '<button class="btn sm" type="submit">Add the standard categories</button> <small class="muted">Transport, Fuel, Salaries, Rent, Utilities, Stationery, Communication, Office maintenance</small></form>';
     $cs = rows('SELECT * FROM expense_categories ORDER BY name');
     data_table(['name' => 'Category', 'active' => ['Status', fn($r) => $r['active'] ? badge('Active') : badge('Archived')],
         'act' => ['', fn($r) => '<form method="post" action="' . e(url('cashbook', ['a' => 'category', 'tab' => 'categories'])) . '">' . csrf_field() . '<input type="hidden" name="name" value="x"><input type="hidden" name="toggle" value="' . (int)$r['id'] . '"><button class="btn sm">' . ($r['active'] ? 'Deactivate' : 'Activate') . '</button></form>']], $cs, ['class' => 'nofilter']);

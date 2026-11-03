@@ -161,6 +161,23 @@ switch ($doc) {
         doc_foot();
         break;
     }
+    case 'expensevoucher': {
+        must(can('expense.view'), 'You do not have permission to perform this action.');
+        $e = Cash::expense($id);
+        must($e['status'] === 'Paid', 'A payment voucher is issued once the expense has been paid.');
+        $cat = (string)val('SELECT name FROM expense_categories WHERE id = ?', [$e['category_id']]);
+        $by = (string)val('SELECT full_name FROM users WHERE id = ?', [$e['entered_by']]);
+        $ap = $e['approved_by'] ? (string)val('SELECT full_name FROM users WHERE id = ?', [$e['approved_by']]) : '';
+        $acc = $e['account_id'] ? (string)val('SELECT name FROM cash_accounts WHERE id = ?', [$e['account_id']]) : '';
+        audit('Expense voucher printed', 'Documents', 'expense', $id, null, $e['expense_no']);
+        doc_head('Payment voucher ' . $e['expense_no']);
+        echo '<div class="doc">'; doc_biz('EXPENSE PAYMENT VOUCHER', $e['expense_no']);
+        echo kv(['Paid to' => $e['payee'] ?: '', 'Category' => $cat, 'Description' => $e['description'], 'Date paid' => fmt_date($e['paid_business_date']), 'Payment method' => $e['method'] . ($acc ? ' (' . $acc . ')' : ''), 'Reference' => $e['reference'], 'Branch' => branch_name((int)$e['branch_id']), 'Recorded by' => $by, 'Approved by' => $ap ?: 'within the routine limit']);
+        echo '<table><tr><th>Item</th><th class="r">UGX</th></tr><tr><td>' . e($e['description']) . '</td><td class="r">' . num($e['amount']) . '</td></tr><tr><th>TOTAL PAID</th><th class="r">' . num($e['amount']) . '</th></tr></table><p><i>' . e(amount_in_words((int)$e['amount'])) . '</i></p>'
+            . '<p>Received the amount shown above in settlement of the expense described.</p>' . sigs(['Received by (signature & date)', 'Paid by', 'Approved by']) . '</div>';
+        doc_foot();
+        break;
+    }
     case 'payoff': {
         require_perm('loan.view');
         $l = Loans::get($id);

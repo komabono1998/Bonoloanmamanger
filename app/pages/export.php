@@ -37,6 +37,27 @@ if ($kind === 'cashbook') {   // the daily cashbook in any format
     $lines = [business_name(), 'Daily cashbook · ' . CashBook::BASES[$basis], 'Period ' . fmt_date($from) . ' to ' . fmt_date($to), 'Opening balance ' . ugx($book['opening']) . ' · expected closing balance ' . ugx($book['closing']), 'Generated on ' . fmt_dt(now()) . ' by ' . user()['full_name'] . ' (' . user()['role'] . ')'];
     export_table_download((string)get('format', 'pdf'), 'Daily Cashbook', $cols, $book['days'], ['repayments', 'other_receipts', 'transfers_in', 'disbursements', 'expenses', 'transfers_out', 'other_payments'], $lines, 'Cashbook_' . $basis . '_' . $from . '_to_' . $to, 'cashbook:' . $basis);
 }
+if ($kind === 'expensesummary') {   // expense summaries in any format
+    must(can('expense.view'), 'You do not have permission to perform this action.');
+    require_perm('report.export');
+    $from = is_date(get('from')) ? get('from') : date('Y-m-01', strtotime(reporting_date())); $to = is_date(get('to')) ? get('to') : reporting_date();
+    $by = in_array(get('by'), ['day', 'month', 'category', 'branch'], true) ? get('by') : 'day';
+    $rows = Expenses::summary($from, $to, $by, branch_filter_ids((int)get('branch')));
+    $titles = ['day' => 'Day', 'month' => 'Month', 'category' => 'Category', 'branch' => 'Branch'];
+    $cols = ['grp' => [$titles[$by], $by === 'day' ? 'date' : 'text'], 'n' => ['Expenses', 'num'], 'total' => ['Total', 'money'], 'cash' => ['Cash', 'money'], 'bank' => ['Bank', 'money'], 'mobile' => ['Mobile money', 'money']];
+    $lines = [business_name(), 'Expense summary by ' . strtolower($titles[$by]), 'Period ' . fmt_date($from) . ' to ' . fmt_date($to), 'Paid expenses: ' . ugx(array_sum(array_column($rows, 'total'))), 'Generated on ' . fmt_dt(now()) . ' by ' . user()['full_name'] . ' (' . user()['role'] . ')'];
+    export_table_download((string)get('format', 'pdf'), 'Expense Summary', $cols, $rows, ['n', 'total', 'cash', 'bank', 'mobile'], $lines, 'Expenses_by_' . $by . '_' . $from . '_to_' . $to, 'expensesummary:' . $by);
+}
+if ($kind === 'channelreport') {   // the payment channel report in any format
+    must(can_any('till.reconcile|gl.view'), 'You do not have permission to perform this action.');
+    require_perm('report.export');
+    $from = is_date(get('from')) ? get('from') : date('Y-m-01', strtotime(reporting_date())); $to = is_date(get('to')) ? get('to') : reporting_date();
+    $rp = Channels::report($from, $to, branch_filter_ids((int)get('branch')));
+    $cols = ['account' => 'Account', 'branch' => 'Branch', 'type' => 'Kind', 'provider' => 'Bank / network', 'opening' => ['Opening', 'money'], 'collections' => ['Loan repayments', 'money'], 'other_receipts' => ['Other receipts', 'money'], 'deposits' => ['Deposits', 'money'], 'transfers_in' => ['Transfers in', 'money'],
+        'disbursements' => ['Loan disbursements', 'money'], 'expenses' => ['Expenses', 'money'], 'withdrawals' => ['Withdrawals', 'money'], 'charges' => ['Charges', 'money'], 'transfers_out' => ['Transfers out', 'money'], 'closing' => ['Closing', 'money']];
+    $lines = [business_name(), 'Payment channel report', 'Period ' . fmt_date($from) . ' to ' . fmt_date($to), 'Generated on ' . fmt_dt(now()) . ' by ' . user()['full_name'] . ' (' . user()['role'] . ')'];
+    export_table_download((string)get('format', 'pdf'), 'Payment Channel Report', $cols, $rp['accounts'], ['collections', 'other_receipts', 'deposits', 'transfers_in', 'disbursements', 'expenses', 'withdrawals', 'charges', 'transfers_out'], $lines, 'Channels_' . $from . '_to_' . $to, 'channelreport');
+}
 if ($kind === 'cashvariance') {   // cash shortages and excess in any format
     must(can('till.reconcile') || can('eod.view') || can('expense.view'), 'You do not have permission to perform this action.');
     require_perm('report.export');

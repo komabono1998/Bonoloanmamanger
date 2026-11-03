@@ -59,7 +59,7 @@ final class Cash
             'business_date' => $bd, 'created_at' => now(), 'direction' => $m['direction'], 'amount' => $m['amount'],
             'category' => $m['category'], 'method' => $m['method'], 'is_cash' => $isCash ? 1 : 0,
             'ref_type' => $m['ref_type'] ?? null, 'ref_id' => $m['ref_id'] ?? null, 'reference' => $m['reference'] ?? null,
-            'description' => $m['description'] ?? null, 'user_id' => uid(),
+            'description' => $m['description'] ?? null, 'user_id' => uid(), 'txn_ref' => $m['txn_ref'] ?? null,
         ]);
     }
 
@@ -207,7 +207,7 @@ final class Cash
      * Put money into (or take it out of) a safe, bank or mobile-money account without involving a till: opening balances at go-live,
      * capital introduced, deposits and bank charges. Kinds: opening, capital, deposit, withdrawal, charge.
      */
-    public static function fundAccount(int $accountId, int $amount, string $kind, string $reason): int
+    public static function fundAccount(int $accountId, int $amount, string $kind, string $reason, string $txnRef = ''): int
     {
         require_perm('till.reconcile');
         $kinds = ['opening' => [1, 'Opening balance'], 'capital' => [1, 'Capital introduced'], 'deposit' => [1, 'Deposit received'], 'withdrawal' => [-1, 'Withdrawal'], 'charge' => [-1, 'Bank / mobile charge']];
@@ -218,11 +218,11 @@ final class Cash
         must((bool)$acc, 'Select a valid account.');
         assert_active_branch((int)$acc['branch_id']);
         [$dir, $label] = $kinds[$kind];
-        return tx(function () use ($acc, $amount, $dir, $label, $kind, $reason, $accountId) {
+        return tx(function () use ($acc, $amount, $dir, $label, $kind, $reason, $accountId, $txnRef) {
             if ($dir < 0) must(self::accountBalance($accountId) >= $amount, $acc['name'] . ' holds only ' . ugx(self::accountBalance($accountId)) . ', so ' . ugx($amount) . ' cannot be taken out.');
             $bd = posting_date((int)$acc['branch_id']);
             $id = (int)self::record(['session' => null, 'direction' => $dir, 'amount' => $amount, 'category' => 'adjustment', 'method' => $acc['type'] === 'bank' ? 'Bank Transfer' : ($acc['type'] === 'mobile' ? 'Mobile Money' : 'Cash'),
-                'ref_type' => 'account_funding', 'ref_id' => $accountId, 'reference' => $kind, 'description' => $label . ': ' . $reason, 'bd' => $bd, 'branch' => (int)$acc['branch_id'], 'account_id' => $accountId, 'is_cash' => false]);
+                'ref_type' => 'account_funding', 'txn_ref' => $txnRef !== '' ? $txnRef : null, 'ref_id' => $accountId, 'reference' => $kind, 'description' => $label . ': ' . $reason, 'bd' => $bd, 'branch' => (int)$acc['branch_id'], 'account_id' => $accountId, 'is_cash' => false]);
             audit('Cash account adjusted', 'Cashier', 'cash_account', $accountId, null, ($dir > 0 ? '+' : '-') . ugx($amount), $label . ': ' . $reason, '', null, null, (int)$acc['branch_id']);
             return $id;
         });
@@ -293,16 +293,26 @@ final class Cash
         must(in_array($method, ['Cash', 'Bank Transfer', 'Mobile Money', 'Other'], true), 'Invalid payment method.');
         $token = $in['txn_token'] ?? bin2hex(random_bytes(8));
         $needsApproval = $amount > setting_int('expense_approval_limit');
-        return tx(function () use ($amount, $desc, $cat, $method, $token, $in, $needsApproval, $branch) {
+        $overBudget = Expenses::wouldExceed($branch, (int)$cat['id'], $amount, reporting_date($branch));
+        if ($overBudget && setting('expense_budget_control') === '1') $needsApproval = true;
+        $acct = null;
+        if (in_array($method, ['Bank Transfer', 'Mobile Money'], true) && (int)($in['account_id'] ?? 0)) {
+            $acct = (int)$in['account_id'];
+            must((bool)val('SELECT COUNT(*) FROM cash_accounts WHERE id = ? AND branch_id = ? AND type = ? AND active = 1', [$acct, $branch, $method === 'Bank Transfer' ? 'bank' : 'mobile']), 'Choose the ' . ($method === 'Bank Transfer' ? 'bank' : 'mobile-money') . ' account the expense is paid from.');
+        }
+        return tx(function () use ($amount, $desc, $cat, $method, $token, $in, $needsApproval, $branch, $overBudget, $acct) {
             must(!val('SELECT COUNT(*) FROM expenses WHERE txn_token = ?', [$token]), 'This expense has already been posted.');
             $bd = posting_date($branch);
             $id = insert('expenses', [
                 'branch_id' => $branch, 'expense_no' => 'EX-' . str_pad((string)next_seq('expense'), 6, '0', STR_PAD_LEFT), 'business_date' => $bd, 'entry_date' => today(),
                 'category_id' => $cat['id'], 'description' => $desc, 'amount' => $amount, 'method' => $method,
-                'reference' => trim($in['reference'] ?? '') ?: null, 'entered_by' => uid(), 'status' => 'Pending', 'txn_token' => $token, 'created_at' => now(),
+                'reference' => trim($in['reference'] ?? '') ?: null, 'entered_by' => uid(), 'status' => 'Pending', 'txn_token' => $token, 'created_at' => now(), 'payee' => clean($in['payee'] ?? '') ?: null,
+                'over_budget' => $overBudget ? 1 : 0, 'account_id' => $acct,
                 'required_authority' => $needsApproval ? Approvals::required('expense', $amount, $branch) : null,
             ]);
+            save_upload('receipt', 'expense', $id, 'expense_receipt', 'Receipt or invoice');
             audit('Expense recorded', 'Expenses', 'expense', $id, null, ugx($amount) . ' ' . $cat['name'], $desc, '', null, null, $branch);
+            if ($overBudget) flash('warn', 'This expense takes ' . $cat['name'] . ' over its budget for the month.');
             if ($needsApproval) {
                 flash('warn', 'Expense exceeds the routine limit of ' . ugx(setting_int('expense_approval_limit')) . ' and is awaiting approval by ' . Approvals::required('expense', $amount, $branch) . '.');
                 return $id;
@@ -351,10 +361,12 @@ final class Cash
             $session = null;
             if ($e['method'] === 'Cash') $session = self::requireOpenSession();
             if ($session) must(self::expected((int)$session['id']) >= $e['amount'], 'The till has insufficient cash (' . ugx(self::expected((int)$session['id'])) . ') for this expense.');
+            $acct = $session ? null : ((int)$e['account_id'] ?: self::accountForMethod($e['method'], $br));
+            if ($acct && $e['method'] !== 'Other') must(self::accountBalance($acct) >= (int)$e['amount'], 'The account holds only ' . ugx(self::accountBalance($acct)) . ', so ' . ugx($e['amount']) . ' cannot be paid from it.');
             self::record(['session' => $session['id'] ?? null, 'direction' => -1, 'amount' => (int)$e['amount'], 'category' => 'expense', 'method' => $e['method'],
-                'ref_type' => 'expense', 'ref_id' => $id, 'reference' => $e['reference'] ?: $e['expense_no'], 'description' => $e['description'], 'bd' => $bd, 'branch' => $br]);
+                'ref_type' => 'expense', 'ref_id' => $id, 'reference' => $e['reference'] ?: $e['expense_no'], 'description' => $e['description'], 'bd' => $bd, 'branch' => $br] + ($acct ? ['account_id' => $acct] : []));
             update('expenses', ['status' => 'Paid', 'paid_at' => now(), 'paid_business_date' => $bd, 'session_id' => $session['id'] ?? null,
-                'account_id' => $session ? null : self::accountForMethod($e['method'], $br)], 'id = :id', ['id' => $id]);
+                'account_id' => $acct], 'id = :id', ['id' => $id]);
             audit('Expense paid', 'Expenses', 'expense', $id, $e['status'], 'Paid', $e['description'], '', null, null, $br);
         });
     }

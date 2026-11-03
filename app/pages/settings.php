@@ -47,6 +47,7 @@ $GROUPS = [
         'eod_block_pending_items' => ['End of Day with pending approvals or transfers', 'select', ['0' => 'Allowed, shown as a warning', '1' => 'Blocked until they are decided']],
         'eod_officer_verification' => ['Loan officers confirm the day\'s repayments before End of Day', 'select', ['0' => 'No', '1' => 'Yes: each officer with repayments confirms them']],
         'backdate_days_allowed' => ['Days an application may be dated before the open business date', 'number'],
+        'expense_budget_control' => ['An expense that takes a category over its monthly budget', 'select', ['0' => 'Is allowed, with a warning', '1' => 'Needs approval even if it is under the usual limit']],
         'guarantor_max_active' => ['Most open loans one person may guarantee (0 = no limit)', 'number'],
         'wf_collateral' => ['Collateral / security', 'select', ['none' => 'Not taken by this product', 'optional' => 'Optional (unsecured lending allowed)', 'required' => 'Required: accepted security or an authorised exception']],
         'wf_allow_exceptions' => ['Allow an authorised exception to mandatory guarantor / collateral requirements', 'checkbox', 'The exception needs a documented reason and an approver who did not originate the application. If OFF, the requirements cannot be bypassed.'],

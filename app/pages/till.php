@@ -51,7 +51,7 @@ if ($tab === 'accounts' && can('till.reconcile')) {
     $accs = rows("SELECT a.*, b.name AS branch FROM cash_accounts a JOIN branches b ON b.id = a.branch_id WHERE a.active = 1 AND " . branch_scope('a.branch_id') . ' ORDER BY b.name, a.id');
     foreach ($accs as &$r) $r['bal'] = Cash::accountBalance((int)$r['id']);
     unset($r);
-    echo '<div class="card"><h2>Balances held outside the tills</h2>';
+    echo '<div class="card"><h2>Balances held outside the tills</h2><p>' . btn('Bank & mobile money: register accounts, deposits, reports', url('channels'), 'sm') . '</p>';
     data_table(['branch' => 'Branch', 'name' => 'Account', 'type' => 'Type', 'bal' => ['Balance (UGX)', 'money']], $accs, ['class' => 'nofilter', 'empty' => 'No accounts.']);
     echo '<p class="muted">A safe or bank account starts at nil. Record its opening balance when you go live, and any capital introduced, deposits, withdrawals or bank charges here, so transfers to and from the tills never overdraw it.</p></div>';
     $opts = []; foreach ($accs as $r) $opts[$r['id']] = $r['branch'] . ' · ' . $r['name'] . ' (' . num($r['bal']) . ')';
