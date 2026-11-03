@@ -585,3 +585,8 @@ body.bare { background: #eef3f8; }
 .pipe-s:hover { text-decoration: none; border-color: var(--brand); } .pipe-s.on { border-color: var(--brand); background: var(--brand-soft); }
 .cap-card { margin: 0; } .cap-card h3 { margin: 0; } .cap-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .7rem 1rem; }
 .cap-grid small { display: block; color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; } .cap-grid b { font-size: .98rem; }
+
+/* collateral photographs */
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .7rem; }
+.gallery a { display: block; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); color: var(--muted); text-decoration: none; }
+.gallery img { width: 100%; height: 120px; object-fit: cover; display: block; } .gallery small { display: block; padding: .3rem .5rem; font-size: .72rem; }

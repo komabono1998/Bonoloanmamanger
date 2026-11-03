@@ -38,6 +38,7 @@ $GROUPS = [
     'workflow' => ['Loan workflow', 'settings.policy', [
         'wf_required_docs' => ['Documents required before an application can be submitted', 'dockinds', 'Each must be uploaded for the client and verified by an authorised user.'],
         'wf_min_guarantors' => ['Verified guarantors required (0 = guarantors not required by the product)', 'number'],
+        'guarantor_max_active' => ['Most open loans one person may guarantee (0 = no limit)', 'number'],
         'wf_collateral' => ['Collateral / security', 'select', ['none' => 'Not taken by this product', 'optional' => 'Optional (unsecured lending allowed)', 'required' => 'Required: accepted security or an authorised exception']],
         'wf_allow_exceptions' => ['Allow an authorised exception to mandatory guarantor / collateral requirements', 'checkbox', 'The exception needs a documented reason and an approver who did not originate the application. If OFF, the requirements cannot be bypassed.'],
     ]],

@@ -26,16 +26,25 @@ if ($a === 'link_guarantor') post_action(function () use ($id, $back) {
     $gid = (int)post('guarantor_id');
     must((bool)val('SELECT COUNT(*) FROM guarantors WHERE id = ? AND branch_id = ?', [$gid, $l['branch_id']]), 'Select a guarantor registered in this loan branch.');
     must(!val('SELECT COUNT(*) FROM loan_guarantors WHERE loan_id = ? AND guarantor_id = ?', [$id, $gid]), 'This guarantor is already linked to the loan.');
+    Guarantees::assertCapacity($gid);
     $amt = post('guarantee_amount') !== '' ? parse_money(post('guarantee_amount'), 'Guarantee amount') : null;
     tx(function () use ($id, $gid, $l, $amt) {
         $lgid = insert('loan_guarantors', ['loan_id' => $id, 'guarantor_id' => $gid, 'client_id' => $l['client_id'], 'guarantee_date' => must_date(post('guarantee_date'), 'Guarantee date', false),
-            'guarantee_amount' => $amt, 'liability_terms' => clean(post('liability_terms')) ?: null, 'declaration_accepted' => post('declaration_accepted') ? 1 : 0,
+            'guarantee_amount' => $amt, 'liability_terms' => clean(post('liability_terms')) ?: null, 'declaration_accepted' => post('declaration_accepted') ? 1 : 0, 'relationship' => clean(post('relationship')) ?: null,
+            'consent_date' => post('declaration_accepted') ? (must_date(post('guarantee_date'), 'Guarantee date', false) ?: reporting_date((int)$l['branch_id'])) : null, 'consent_method' => post('declaration_accepted') ? 'Signed declaration' : null, 'consent_by' => post('declaration_accepted') ? uid() : null,
             'pledge_status' => clean(post('pledge_status')) ?: null, 'witness_name' => clean(post('witness_name')) ?: null, 'witness_phone' => clean(post('witness_phone')) ?: null,
             'notes' => trim(post('notes')) ?: null, 'created_by' => uid(), 'created_at' => now()]);
         save_upload('signed_doc', 'loan', $id, 'guarantor_form', 'Signed guarantor form');
         audit('Guarantor linked to loan', 'Guarantors', 'loan', $id, null, 'guarantor #' . $gid);
     });
     return ['Guarantor linked.', $back('guarantors')];
+});
+if ($a === 'guarantor_consent') post_action(function () use ($id, $back) {
+    $lg = (int)post('lg');
+    must((bool)val('SELECT COUNT(*) FROM loan_guarantors WHERE id = ? AND loan_id = ?', [$lg, $id]), 'Guarantor link not found.');
+    Guarantees::recordConsent($lg, post('consent_date') ?: reporting_date(), post('consent_method'), post('consent_note'));
+    save_upload('signed_doc', 'loan', $id, 'guarantor_form', 'Guarantor consent');
+    return ['Consent recorded.', $back('guarantors')];
 });
 if ($a === 'wf_guarantor') post_action(function () use ($id, $back) {
     $lg = (int)post('lg_id');
@@ -76,6 +85,8 @@ if ($a === 'add_security') post_action(function () use ($id, $back) {
             'valuation_date' => must_date(post('valuation_date'), 'Valuation date', false), 'storage_location' => clean(post('storage_location')) ?: null,
             'date_pledged' => must_date(post('date_pledged'), 'Date pledged', false), 'status' => 'Proposed', 'created_by' => uid(), 'created_at' => now()]);
         insert('security_history', ['security_id' => $sid, 'old_status' => null, 'new_status' => 'Proposed', 'changed_by' => uid(), 'changed_at' => now(), 'note' => 'Registered']);
+        $ev = parse_money(post('est_value') ?: '0', 'Estimated value', true);
+        if ($ev > 0) insert('security_valuations', ['security_id' => $sid, 'valued_on' => must_date(post('valuation_date'), 'Valuation date', false) ?: reporting_date((int)$l['branch_id']), 'market_value' => $ev, 'forced_sale_value' => 0, 'kind' => 'Estimate', 'note' => 'Value recorded at registration', 'valued_by' => uid(), 'created_at' => now()]);
         save_upload('doc', 'security', $sid, 'security_doc', 'Supporting document');
         audit('Security registered', 'Securities', 'security', $sid, null, $desc);
         return $sid;
@@ -302,7 +313,7 @@ if ($tab === 'guarantors') {
     $gs = rows("SELECT lg.*, g.guarantor_no, g.surname || ' ' || g.first_name AS name, g.phone FROM loan_guarantors lg JOIN guarantors g ON g.id = lg.guarantor_id WHERE lg.loan_id = ? ORDER BY lg.id", [$id]);
     echo '<div class="card"><div class="card-h"><h2>Guarantors on this loan</h2>' . (count($gs) ? btn('Print guarantor form', url('print', ['doc' => 'guarantor', 'id' => $id]), 'sm') : '') . '</div>';
     data_table(['guarantor_no' => 'ID', 'name' => 'Name', 'phone' => 'Phone', 'guarantee_amount' => ['Guarantee limit', 'money'], 'guarantee_date' => ['Date', 'date'],
-        'declaration_accepted' => ['Declaration', fn($r) => $r['declaration_accepted'] ? badge('Accepted') : badge('Pending')], 'verify_status' => ['Verification', fn($r) => badge($r['verify_status']) . (can('kyc.verify') && $r['status'] === 'Active' && $r['verify_status'] !== 'Verified' ? decision_form(url('loan', ['id' => $id, 'a' => 'wf_guarantor']), ['lg_id' => $r['id']]) : '')], 'pledge_status' => 'Pledge', 'status' => ['Status', 'badge'],
+        'relationship' => 'Relationship', 'declaration_accepted' => ['Consent', fn($r) => $r['declaration_accepted'] ? badge('Accepted') . '<br><small class="muted">' . e(fmt_date($r['consent_date'])) . ' · ' . e((string)$r['consent_method']) . '</small>' : badge('Pending') . (can('guarantor.manage') && $r['status'] === 'Active' ? '<form method="post" action="' . e(url('loan', ['id' => $id, 'a' => 'guarantor_consent'])) . '" enctype="multipart/form-data" class="inline-decision">' . csrf_field() . '<input type="hidden" name="lg" value="' . (int)$r['id'] . '"><input type="date" name="consent_date" value="' . e(reporting_date()) . '" aria-label="Consent date"><select name="consent_method" aria-label="How consent was given">' . implode('', array_map(fn($m) => '<option>' . e($m) . '</option>', array_keys(Guarantees::CONSENT_METHODS))) . '</select><input type="text" name="consent_note" placeholder="note" aria-label="Note"><input type="file" name="signed_doc" aria-label="Signed form"> <button class="btn sm primary" type="submit">Record consent</button></form>' : '')], 'verify_status' => ['Verification', fn($r) => badge($r['verify_status']) . (can('kyc.verify') && $r['status'] === 'Active' && $r['verify_status'] !== 'Verified' ? decision_form(url('loan', ['id' => $id, 'a' => 'wf_guarantor']), ['lg_id' => $r['id']]) : '')], 'pledge_status' => 'Pledge', 'status' => ['Status', 'badge'],
         'act' => ['', fn($r) => $r['status'] === 'Active' && can('guarantor.manage') ? '<form method="post" action="' . e(url('loan', ['id' => $id, 'a' => 'release_guarantor'])) . '" data-confirm="Release this guarantor from the loan?" style="display:flex;gap:.3rem">' . csrf_field() . '<input type="hidden" name="lg_id" value="' . (int)$r['id'] . '"><input type="text" name="reason" placeholder="reason" required style="width:120px"><button class="btn sm">Release</button></form>' : '']],
         $gs, ['link' => fn($r) => url('guarantors', ['a' => 'view', 'id' => $r['guarantor_id']]), 'empty' => 'No guarantors linked yet.', 'class' => 'nofilter']);
     echo '<p class="muted" style="margin-top:.6rem">A guarantor\'s liability follows the signed agreement and applicable law; record the guarantee limit and terms below.</p></div>';
@@ -315,6 +326,7 @@ if ($tab === 'guarantors') {
         field('guarantee_date', 'Guarantee date', ['type' => 'date', 'value' => reporting_date()]);
         field('guarantee_amount', 'Guarantee limit (UGX, optional)', ['type' => 'money']);
         field('liability_terms', 'Liability terms (as signed)', ['span' => 2]);
+        field('relationship', 'Relationship to the borrower', ['placeholder' => 'e.g. brother, employer, friend']);
         field('pledge_status', 'Pledge status', ['value' => 'Pledged']);
         field('declaration_accepted', 'Guarantor declaration signed & accepted', ['type' => 'checkbox']);
         field('witness_name', 'Witness name'); field('witness_phone', 'Witness phone', ['type' => 'tel']);
@@ -330,7 +342,10 @@ if ($tab === 'securities') {
     $ss = rows("SELECT s.*, g.surname AS gname FROM securities s LEFT JOIN guarantors g ON g.id = s.guarantor_id WHERE s.loan_id = ? ORDER BY s.id", [$id]);
     echo '<div class="card"><div class="card-h"><h2>Collateral on this loan</h2>' . btn('Manage in register', url('securities', ['loan_id' => $id]), 'sm') . '</div>';
     data_table(['security_no' => 'Security', 'type' => 'Type', 'description' => 'Description', 'serial_no' => 'Serial / Reg.', 'owner' => ['Owner', fn($r) => e($r['owner_type'] . ($r['gname'] ? ' (' . $r['gname'] . ')' : ''))],
-        'est_value' => ['Est. value', 'money'], 'storage_location' => 'Stored at', 'status' => ['Status', 'badge']], $ss, ['empty' => 'No security registered yet.', 'class' => 'nofilter', 'totals' => ['est_value']]);
+        'est_value' => ['Market value', 'money'], 'forced_sale_value' => ['Forced-sale value', 'money'], 'storage_location' => 'Stored at', 'status' => ['Status', 'badge']], $ss,
+        ['empty' => 'No security registered yet.', 'class' => 'nofilter', 'totals' => ['est_value', 'forced_sale_value'], 'link' => fn($r) => url('securities', ['a' => 'view', 'id' => $r['id']])]);
+    $cv = Collateral::cover($id);
+    if ($cv['market'] > 0) echo '<p class="muted" style="margin-top:.6rem">Accepted security is worth ' . ugx($cv['market']) . ($cv['ratio'] !== null ? ', ' . $cv['ratio'] . '% of the ' . ugx($cv['owed']) . ' still owed' : '') . '. Open an item to see its photographs, documents, valuations and history.</p>';
     echo '</div>';
     if (can('security.manage') && !in_array($st, ['Closed', 'Cancelled', 'Rejected'], true)) {
         $gopts = []; foreach (rows("SELECT g.id, g.surname, g.first_name FROM loan_guarantors lg JOIN guarantors g ON g.id = lg.guarantor_id WHERE lg.loan_id = ?", [$id]) as $g) $gopts[$g['id']] = $g['surname'] . ' ' . $g['first_name'];

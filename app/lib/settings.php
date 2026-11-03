@@ -27,6 +27,7 @@ function setting_defaults(): array
         'eod_pre_backup' => 'ask', 'eod_mode' => 'admin', 'temp_password_policy' => 'remind', 'temp_password_grace_days' => '7', 'eod_auto_open_next' => '1',
         'smtp_host' => '', 'smtp_port' => '587', 'smtp_security' => 'tls', 'smtp_user' => '', 'smtp_pass' => '', 'mail_from_email' => '', 'mail_from_name' => '',
         'currency' => 'UGX',
+        'guarantor_max_active' => '0',
         'client_categories' => '',
         'sms_enabled' => '0', 'sms_provider' => 'log', 'sms_username' => '', 'sms_api_key' => '', 'sms_sender' => '', 'sms_reminder_days' => '2',
         'sms_tpl_approved' => '', 'sms_tpl_disbursed' => '', 'sms_tpl_payment' => '', 'sms_tpl_reminder' => '', 'sms_tpl_overdue' => '',

@@ -1416,6 +1416,42 @@ eq([$pre[4]['state'], $pre[3]['state']], ['blocked', 'blocked'], 'asset financin
 $cmp = Products::compare(1000000, 300, 6, 'monthly', 50000);
 eq([count($cmp), $cmp[0]['interest'], $cmp[2]['interest'] > $cmp[1]['interest'], $cmp[3]['interest']], [4, 180000, true, 50000], 'the comparison shows flat, reducing, amortized and fixed side by side');
 
+// ============================================================ guarantors and collateral
+section('Guarantor exposure and consent; collateral valuation history');
+as_('lo');
+$gx = insert('guarantors', ['branch_id' => $A, 'guarantor_no' => 'GR-T5-1', 'surname' => 'Kato', 'first_name' => 'Simon', 'phone' => '0772555123', 'nin' => 'CMGUART50001', 'monthly_income' => 1500000, 'created_by' => $U['lo'], 'created_at' => now()]);
+$lgx = insert('loan_guarantors', ['loan_id' => $lp, 'guarantor_id' => $gx, 'client_id' => $cp, 'guarantee_amount' => 500000, 'relationship' => 'Brother', 'declaration_accepted' => 0, 'created_by' => $U['lo'], 'created_at' => now()]);
+$ex = Guarantees::exposure($gx);
+eq([$ex['active'], $ex['limit'], $ex['owed']], [1, 500000, 1060000], 'exposure: one open guarantee, limit 500,000, 1,060,000 owed on the loan');
+set_setting('guarantor_max_active', '1', 1);
+throws(fn() => Guarantees::assertCapacity($gx), 'most the institution allows', 'a guarantor cannot stand behind more loans than the institution allows');
+set_setting('guarantor_max_active', '0', 1);
+throws(fn() => Guarantees::recordConsent($lgx, $bdA, 'Carrier pigeon', ''), 'how the consent', 'the way consent was given must be one of the listed methods');
+throws(fn() => Guarantees::recordConsent($lgx, '2099-01-01', 'In person at the office', ''), 'future', 'consent cannot be dated in the future');
+Guarantees::recordConsent($lgx, $bdA, 'In person at the office', 'Came to the branch');
+$cl = row('SELECT * FROM loan_guarantors WHERE id = ?', [$lgx]);
+eq([(int)$cl['declaration_accepted'], $cl['consent_date'], $cl['consent_method']], [1, $bdA, 'In person at the office'], 'consent is recorded with its date and method');
+ok((int)val("SELECT COUNT(*) FROM audit_logs WHERE action = 'Guarantor consent recorded'") >= 1, 'recording consent is audited');
+as_('cash');
+throws(fn() => Guarantees::recordConsent($lgx, $bdA, 'In person at the office', ''), 'permission', 'only staff who manage guarantors can record consent');
+as_('lo');
+$sx = insert('securities', ['security_no' => 'SC-T5-1', 'loan_id' => $lp, 'client_id' => $cp, 'owner_type' => 'Borrower', 'type' => 'Motorcycle', 'description' => 'Bajaj Boxer', 'est_value' => 4000000, 'status' => 'Pledged', 'created_by' => $U['lo'], 'created_at' => now()]);
+as_('fo');
+$okv = true; try { require_perm('security.manage'); } catch (Throwable $e) { $okv = false; }
+as_($okv ? 'fo' : 'bm');
+throws(fn() => Collateral::value($sx, ['market_value' => '3,500,000', 'forced_sale_value' => '4,000,000', 'kind' => 'Estimate', 'valued_on' => $bdA]), 'forced-sale value cannot be above', 'the forced-sale value cannot exceed the market value');
+throws(fn() => Collateral::value($sx, ['market_value' => '3,500,000', 'kind' => 'Professional valuation', 'valued_on' => $bdA]), 'Name the valuer', 'a professional valuation needs a named valuer');
+Collateral::value($sx, ['market_value' => '3,500,000', 'forced_sale_value' => '2,800,000', 'kind' => 'Professional valuation', 'valuer' => 'Kampala Valuers Ltd', 'valued_on' => $bdA, 'note' => 'Inspected']);
+$s5 = row('SELECT * FROM securities WHERE id = ?', [$sx]);
+eq([(int)$s5['est_value'], (int)$s5['forced_sale_value'], $s5['valuation_date']], [3500000, 2800000, $bdA], 'the newest valuation becomes the value the system uses');
+Collateral::value($sx, ['market_value' => '3,200,000', 'kind' => 'Revaluation', 'valuer' => 'Kampala Valuers Ltd', 'valued_on' => $bdA]);
+eq(count(Collateral::valuations($sx)), 2, 'earlier valuations are kept as history');
+$cv = Collateral::cover($lp);
+eq([$cv['market'], $cv['ratio']], [3200000, 302], 'cover: security worth 3,200,000 against 1,060,000 owed is 302%');
+ok((int)val('SELECT COUNT(*) FROM security_history WHERE security_id = ?', [$sx]) >= 2, 'each valuation is written to the security history');
+q("UPDATE securities SET status = 'Released' WHERE id = ?", [$sx]);
+throws(fn() => Collateral::value($sx, ['market_value' => '1,000,000', 'kind' => 'Estimate', 'valued_on' => $bdA]), 'no longer be valued', 'a released security cannot be revalued');
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();
