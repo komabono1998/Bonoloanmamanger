@@ -225,6 +225,40 @@ final class Dashboard
     }
 
     // ------------------------------------------------------------------ rendering helpers
+    /** This week / month / year totals and a 14-day series for collections and disbursements (headline panels). */
+    public static function periods(?array $only): array
+    {
+        $asOf = reporting_date();
+        $L = self::loans($only);
+        $wk = date('Y-m-d', strtotime('monday this week', strtotime($asOf)));
+        $mo = date('Y-m-01', strtotime($asOf));
+        $yr = date('Y-01-01', strtotime($asOf));
+        $from = Calc::addDays($asOf, -13);
+        $out = [];
+        $defs = ['coll' => "SELECT p.business_date AS d, SUM(p.amount) AS s FROM payments p WHERE p.status = 'Posted' AND " . branch_scope('p.branch_id', $only) . ' AND p.business_date BETWEEN ? AND ? GROUP BY p.business_date',
+                 'disb' => "SELECT d.business_date AS d, SUM(d.approved_principal) AS s FROM disbursements d JOIN loans l ON l.id = d.loan_id WHERE $L AND d.business_date BETWEEN ? AND ? GROUP BY d.business_date"];
+        foreach ($defs as $k => $sql) {
+            if ($k === 'coll' && !can('payment.view')) continue;
+            $by = [];
+            foreach (rows($sql, [$yr, $asOf]) as $r) $by[$r['d']] = (int)$r['s'];
+            $sum = fn(string $a) => array_sum(array_filter($by, fn($v, $d) => $d >= $a, ARRAY_FILTER_USE_BOTH));
+            $series = [];
+            for ($d = $from; $d <= $asOf; $d = Calc::addDays($d, 1)) $series[] = $by[$d] ?? 0;
+            $out[$k] = ['week' => $sum($wk), 'month' => $sum($mo), 'year' => $sum($yr), 'series' => $series];
+        }
+        return $out;
+    }
+
+    /** Small trend line for a headline panel. */
+    public static function sparkline(array $v): string
+    {
+        $n = count($v);
+        if ($n < 2 || max($v) <= 0) return '<svg class="spark" viewBox="0 0 120 36" preserveAspectRatio="none"><line x1="0" y1="34" x2="120" y2="34"/></svg>';
+        $mx = max($v); $pts = [];
+        foreach ($v as $i => $y) $pts[] = round($i / ($n - 1) * 120, 1) . ',' . round(33 - $y / $mx * 30, 1);
+        return '<svg class="spark" viewBox="0 0 120 36" preserveAspectRatio="none"><polygon class="fill" points="0,36 ' . implode(' ', $pts) . ' 120,36"/><polyline points="' . implode(' ', $pts) . '"/></svg>';
+    }
+
     public static function trend(int $cur, int $prev, string $suffix = 'from last month'): string
     {
         if ($prev <= 0) return '<div class="trend">' . ($cur > 0 ? '<i class="up">new</i>' : 'no change yet') . '</div>';

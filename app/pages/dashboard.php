@@ -111,6 +111,26 @@ $safe('The summary cards', function () use ($only, &$sm) {
         . kpi('Loans due today', num($sm['due_today']), 'accounts requiring follow-up', $sm['due_today'] ? 'warn' : '') . '</div>';
 });
 
+// headline panels: collections, disbursements and portfolio quality (this week / month / year, with a 14-day trend)
+$safe('The headline panels', function () use ($only, &$sm) {
+    if (!$sm) return;
+    $pd = Dashboard::periods($only);
+    $row = fn(string $c, string $l, int $v) => '<li><i class="' . $c . '"></i><span>' . $l . '</span><b>' . ugx($v) . '</b></li>';
+    $panel = fn(string $title, string $hint, array $d, string $cls) => '<div class="card pnl ' . $cls . '"><div class="pnl-h"><h3>' . $title . '</h3><small>' . $hint . '</small></div><div class="pnl-v"><b>' . ugx($d['month']) . '</b>' . Dashboard::sparkline($d['series']) . '</div>'
+        . '<ul class="pnl-l">' . $row('c1', 'This week', $d['week']) . $row('c2', 'This month', $d['month']) . $row('c3', 'This year', $d['year']) . '</ul></div>';
+    $html = '';
+    if (isset($pd['coll'])) $html .= $panel('Collections', 'this month · last 14 days', $pd['coll'], 'p-coll');
+    $html .= $panel('Disbursements', 'this month · last 14 days', $pd['disb'], 'p-disb');
+    $out = max(1, $sm['principal_out']);
+    $par = min(100, round($sm['overdue_balance'] / $out * 100, 1));
+    $act = max(0, $sm['active'] - $sm['overdue']);
+    $tot = max(1, $sm['active']);
+    $html .= '<div class="card pnl p-risk"><div class="pnl-h"><h3>Portfolio quality</h3><small>active loans · arrears</small></div><div class="pnl-v"><b>' . $par . '%</b><span class="muted">at risk (overdue balance ÷ outstanding principal)</span></div>'
+        . '<div class="pnl-bars"><div><small>Performing loans</small><b>' . num($act) . '</b><div class="meter"><i style="width:' . round($act / $tot * 100) . '%"></i></div></div>'
+        . '<div><small>Overdue loans</small><b>' . num($sm['overdue']) . '</b><div class="meter bad"><i style="width:' . round($sm['overdue'] / $tot * 100) . '%"></i></div></div></div></div>';
+    echo '<div class="pnls">' . $html . '</div>';
+});
+
 $safe('The loan lists', function () use ($only) {
     if (!can_any('loan.view|portfolio.view')) return;
     $ll = Dashboard::loanLists($only);
