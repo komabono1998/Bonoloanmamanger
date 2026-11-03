@@ -60,6 +60,8 @@ final class Loans
         must($months >= 1 && $months <= 60, 'Loan period must be between 1 and 60 months.');
         $freq = $in['frequency'] ?? setting('repayment_frequency');
         must(in_array($freq, ['daily', 'weekly', 'monthly'], true), 'Invalid repayment frequency.');
+        $proposed = trim((string)($in['proposed_rate_pct'] ?? '')) === '' ? null : pct_to_bp($in['proposed_rate_pct']);
+        must($proposed === null || ($proposed > 0 && $proposed <= 30000), 'The proposed interest rate must be above 0% and at most 300% per month.');
         $product = Products::get((int)($in['product_id'] ?? 0));
         if ($product) {
             must((int)$product['active'] === 1 || ($id && (int)val('SELECT product_id FROM loans WHERE id = ?', [$id]) === (int)$product['id']), 'This loan product is no longer available.');
@@ -67,6 +69,7 @@ final class Loans
         }
         $data = [
             'product_id' => $product ? (int)$product['id'] : null,
+            'proposed_rate_bp' => $proposed,
             'client_id' => $clientId,
             'application_date' => must_date($in['application_date'] ?? reporting_date((int)$client['branch_id']), 'Application date'),
             'purpose' => clean($in['purpose'] ?? ''),
@@ -91,7 +94,7 @@ final class Loans
                     [$data['client_id'], $data['amount_requested'], $data['application_date'], $id]);
                 must(!$dup, 'A matching application for this client, amount and date already exists.');
                 $data['updated_at'] = now();
-                foreach (['client_id', 'product_id', 'amount_requested', 'period_months', 'frequency', 'purpose', 'monthly_income', 'monthly_expenses', 'existing_debt'] as $mk) {
+                foreach (['client_id', 'product_id', 'proposed_rate_bp', 'amount_requested', 'period_months', 'frequency', 'purpose', 'monthly_income', 'monthly_expenses', 'existing_debt'] as $mk) {
                     if ((string)$l[$mk] !== (string)$data[$mk]) { $data['app_version'] = (int)$l['app_version'] + 1; break; }
                 }
                 update('loans', $data, 'id = :id', ['id' => $id]);
@@ -192,7 +195,8 @@ final class Loans
         $pr = Products::get((int)($loan['product_id'] ?? 0));   // a loan created under a product starts from that product's terms
         return [
             'approved_principal' => $assess && $assess['recommended_amount'] > 0 ? (int)$assess['recommended_amount'] : (int)$loan['amount_requested'],
-            'rate_bp' => $pr ? (int)$pr['rate_bp'] : pct_to_bp(setting('interest_rate_pct')),
+            'rate_bp' => !empty($loan['proposed_rate_bp']) ? (int)$loan['proposed_rate_bp'] : ($pr ? (int)$pr['rate_bp'] : pct_to_bp(setting('interest_rate_pct'))),
+            'std_rate_bp' => $pr ? (int)$pr['rate_bp'] : pct_to_bp(setting('interest_rate_pct')),
             'processing_bp' => $pr ? (int)$pr['processing_fee_bp'] : pct_to_bp(setting('processing_fee_pct')),
             'application_fee' => $pr ? (int)$pr['application_fee'] : setting_int('application_fee'),
             'inspection_fee' => $pr ? (int)$pr['inspection_fee'] : setting_int('inspection_fee_default'),
@@ -201,6 +205,42 @@ final class Loans
             'months' => (int)$loan['period_months'],
             'method' => $pr ? $pr['interest_method'] : setting('interest_method'),
         ];
+    }
+
+    // ---------------------------------------------------------------- application stage and repayment capacity
+    public const STAGES = ['Draft', 'Returned for Correction', 'Submitted', 'Pending Verification', 'Under Review', 'Pending Approval', 'Approved', 'Ready for Disbursement', 'Disbursed', 'Overdue', 'Closed', 'Rejected', 'Cancelled'];
+
+    /**
+     * The stage an application is at, in the words used by the loan officers. The stored status is unchanged (every rule keys off it).
+     * Needs the loan columns status, escalated_at, acceptance_status and the client's kyc_status.
+     */
+    public static function stage(array $l): string
+    {
+        $s = $l['status'];
+        if (in_array($s, ['Submitted', 'Under Review'], true) && !empty($l['escalated_at'])) return 'Pending Approval';   // waiting for a higher authority
+        if ($s === 'Submitted') return ($l['kyc_status'] ?? 'Verified') === 'Verified' ? 'Submitted' : 'Pending Verification';
+        if ($s === 'Approved') return ($l['acceptance_status'] ?? '') === 'Accepted' ? 'Ready for Disbursement' : 'Approved';
+        if (in_array($s, ['Active', 'Disbursed'], true)) return 'Disbursed';
+        return $s;
+    }
+
+    /** Can the client carry the repayments? Monthly surplus (income less expenses and monthly obligations) against the monthly instalment. */
+    public static function capacity(array $loan): array
+    {
+        $approved = (int)$loan['approved_principal'] > 0;
+        $d = self::defaultTerms($loan);
+        $principal = $approved ? (int)$loan['approved_principal'] : (int)$loan['amount_requested'];
+        $months = max(1, (int)$loan['period_months']);
+        $interest = $approved ? (int)$loan['interest_amount'] : Calc::terms($principal, $d['rate_bp'], $months, 0, 0, 0, 0, false, $d['method'], $loan['frequency'])['interest'];
+        $monthly = (int)ceil(($principal + $interest) / $months);
+        $assess = self::latestAssessment((int)$loan['id']);
+        $income = (int)$loan['monthly_income']; $expenses = (int)$loan['monthly_expenses'];
+        $obl = $assess ? (int)$assess['existing_obligations'] : 0;
+        $surplus = $income - $expenses - $obl;
+        $cover = $monthly > 0 ? $surplus / $monthly : 0;
+        return ['income' => $income, 'expenses' => $expenses, 'obligations' => $obl, 'surplus' => $surplus, 'instalment' => $monthly, 'total' => $principal + $interest, 'interest' => $interest,
+            'cover' => round($cover, 2), 'burden' => $income > 0 ? round($monthly / $income * 100, 1) : null,
+            'verdict' => $income <= 0 ? 'No income recorded' : ($cover >= 1.5 ? 'Strong' : ($cover >= 1.0 ? 'Adequate' : 'Insufficient'))];
     }
 
     public static function approve(int $id, array $in): void
@@ -231,7 +271,7 @@ final class Loans
         must($other === 0 || trim($in['other_fees_note'] ?? '') !== '', 'Other deductions must be explicitly described and authorized.');
         $comments = trim($in['comments'] ?? '');
         $reason = trim($in['change_reason'] ?? '');
-        $changed = $principal !== (int)$def['approved_principal'] || $rateBp !== $def['rate_bp']
+        $changed = $principal !== (int)$def['approved_principal'] || $rateBp !== $def['std_rate_bp']
             || $procBp !== $def['processing_bp'] || $appFee !== $def['application_fee'];
         must(!$changed || $reason !== '' || $isAdjust, 'A reason is required when the approved amount or standard terms differ from the recommendation/defaults.');
         must(!$isAdjust || $reason !== '', 'A reason is required to adjust approved terms.');

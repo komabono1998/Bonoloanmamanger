@@ -1345,6 +1345,29 @@ set_setting('client_categories', 'Teacher, Boda boda rider ,Market vendor', 1);
 eq(array_keys(Clients::categories()), ['Teacher', 'Boda boda rider', 'Market vendor'], 'the institution can define its own categories');
 set_setting('client_categories', '', 1);
 
+// ============================================================ loan application: stage, proposed rate, repayment capacity
+section('Application stage, proposed rate and repayment capacity');
+$S = fn(array $o) => Loans::stage($o + ['escalated_at' => null, 'acceptance_status' => 'Pending', 'kyc_status' => 'Verified']);
+eq([$S(['status' => 'Draft']), $S(['status' => 'Submitted']), $S(['status' => 'Submitted', 'kyc_status' => 'Pending']), $S(['status' => 'Under Review'])], ['Draft', 'Submitted', 'Pending Verification', 'Under Review'], 'stages: draft, submitted, pending verification, under review');
+eq([$S(['status' => 'Under Review', 'escalated_at' => '2026-11-03']), $S(['status' => 'Approved']), $S(['status' => 'Approved', 'acceptance_status' => 'Accepted']), $S(['status' => 'Active']), $S(['status' => 'Rejected'])],
+    ['Pending Approval', 'Approved', 'Ready for Disbursement', 'Disbursed', 'Rejected'], 'stages: pending approval when escalated, ready for disbursement once accepted, disbursed, rejected');
+as_('lo');
+$kp = mkclient('Atim Rose', 'CM90000000RRRR', '0772555077', $A);
+throws(fn() => Loans::saveApplication(['client_id' => $kp, 'amount_requested' => '800000', 'purpose' => 'Stock', 'proposed_rate_pct' => '0', 'application_date' => $bdA]), 'proposed interest rate', 'a zero proposed rate is refused');
+$lq = Loans::saveApplication(['client_id' => $kp, 'amount_requested' => '800000', 'purpose' => 'Stock', 'period_months' => 2, 'frequency' => 'monthly', 'proposed_rate_pct' => '4', 'monthly_income' => '1,500,000', 'monthly_expenses' => '900,000', 'application_date' => $bdA]);
+eq(Loans::defaultTerms(Loans::get($lq))['rate_bp'], 400, 'the proposed rate becomes the starting rate for the approver');
+eq(Loans::defaultTerms(Loans::get($lq))['std_rate_bp'], 2000, 'the standard rate is kept to check against');
+$cap = Loans::capacity(Loans::get($lq));
+eq([$cap['surplus'], $cap['total'], $cap['instalment'], $cap['verdict']], [600000, 864000, 432000, 'Adequate'], 'capacity: surplus 600,000 against an instalment of 432,000 is Adequate');
+Loans::saveApplication(['client_id' => $kp, 'amount_requested' => '800000', 'purpose' => 'Stock', 'period_months' => 2, 'frequency' => 'monthly', 'proposed_rate_pct' => '4', 'monthly_income' => '600,000', 'monthly_expenses' => '500,000', 'application_date' => $bdA], $lq);
+eq(Loans::capacity(Loans::get($lq))['verdict'], 'Insufficient', 'capacity: surplus of 100,000 against 432,000 is Insufficient');
+Loans::submit($lq);
+Loans::recordAssessment($lq, ['recommendation' => 'Approve', 'recommended_amount' => '800000', 'income' => '600000', 'expenses' => '500000']);
+as_('bm');
+throws(fn() => Loans::approve($lq, ['approved_principal' => '800000', 'rate_pct' => '4', 'processing_pct' => '3', 'application_fee' => '10000', 'inspection_fee' => '10000', 'fees_deducted' => 1, 'months' => 2]), 'reason is required', 'approving at a rate that differs from the standard needs a reason');
+Loans::approve($lq, ['approved_principal' => '800000', 'rate_pct' => '4', 'processing_pct' => '3', 'application_fee' => '10000', 'inspection_fee' => '10000', 'fees_deducted' => 1, 'months' => 2, 'change_reason' => 'Higher-risk trader, rate proposed by the officer']);
+eq((int)Loans::get($lq)['rate_bp'], 400, 'the loan is approved at the proposed rate once the reason is given');
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();

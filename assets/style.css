@@ -577,3 +577,11 @@ body.bare { background: #eef3f8; }
 .pnl-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; } .pnl-bars small { display: block; color: var(--muted); font-size: .76rem; } .pnl-bars b { font-size: 1.15rem; }
 .meter { height: 5px; border-radius: 5px; background: var(--line); margin-top: .35rem; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--ok); border-radius: 5px; } .meter.bad i { background: var(--bad); }
 @media (max-width: 600px) { .pnl-v .muted { max-width: 100%; text-align: left; } .pnl-v { flex-wrap: wrap; } .spark { width: 100%; } }
+
+/* loan applications: pipeline strip and capacity preview */
+.pipe { display: grid; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); gap: .6rem; margin-bottom: 1rem; }
+.pipe-s { display: flex; flex-direction: column; gap: .15rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .6rem .8rem; color: var(--ink); text-decoration: none; }
+.pipe-s b { font-size: 1.35rem; line-height: 1.1; } .pipe-s span { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.pipe-s:hover { text-decoration: none; border-color: var(--brand); } .pipe-s.on { border-color: var(--brand); background: var(--brand-soft); }
+.cap-card { margin: 0; } .cap-card h3 { margin: 0; } .cap-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .7rem 1rem; }
+.cap-grid small { display: block; color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; } .cap-grid b { font-size: .98rem; }

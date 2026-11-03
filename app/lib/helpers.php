@@ -208,7 +208,7 @@ function badge(string $status): string
         'Disputed' => 'bad', 'Investigation' => 'bad', 'Variance Investigation' => 'bad', 'Blacklisted' => 'bad', 'Failed' => 'bad',
         'Pending' => 'warn', 'Submitted' => 'warn', 'Under Review' => 'warn', 'Returned for Correction' => 'warn', 'Draft' => 'muted',
         'Open' => 'info', 'Reopened' => 'warn', 'Disbursed' => 'info', 'Due Today' => 'warn', 'Promise to Pay' => 'info',
-        'Archived' => 'muted', 'Inactive' => 'muted', 'Good' => 'ok', 'Fair' => 'warn', 'Watch' => 'warn', 'Defaulter' => 'bad', 'New' => 'info', 'inactive' => 'muted', 'active' => 'ok', 'Awaiting Manager Review' => 'warn',
+        'Archived' => 'muted', 'Pending Verification' => 'warn', 'Pending Approval' => 'warn', 'Ready for Disbursement' => 'info', 'Strong' => 'ok', 'Adequate' => 'ok', 'Insufficient' => 'bad', 'No income recorded' => 'bad', 'Inactive' => 'muted', 'Good' => 'ok', 'Fair' => 'warn', 'Watch' => 'warn', 'Defaulter' => 'bad', 'New' => 'info', 'inactive' => 'muted', 'active' => 'ok', 'Awaiting Manager Review' => 'warn',
     ];
     $c = $map[$status] ?? 'info';
     return '<span class="badge b-' . $c . '">' . e($status) . '</span>';

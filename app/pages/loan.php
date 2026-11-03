@@ -105,7 +105,7 @@ page_head($loan['loan_no'], $act, $loan['client_name'] . ' · ' . $loan['client_
 if ($loan['escalated_at'] && in_array($st, ['Submitted', 'Under Review'], true)) echo '<div class="notice info"><b>Escalated to the COO</b> on ' . e(fmt_dt($loan['escalated_at'])) . ': ' . e($loan['escalation_note']) . '</div>';
 
 echo '<div class="kpis">'
-    . kpi('Status', badge($st))
+    . kpi('Status', badge($st), 'stage: ' . Loans::stage($loan + ['kyc_status' => (string)val('SELECT kyc_status FROM clients WHERE id = ?', [$loan['client_id']])]))
     . kpi('Requested', ugx($loan['amount_requested']))
     . kpi('Approved principal', $loan['approved_principal'] ? ugx($loan['approved_principal']) : '—')
     . ($loan['disbursed_at'] ? kpi('Total outstanding', ugx($bal['total']), 'P ' . num($bal['principal']) . ' · I ' . num($bal['interest']) . ' · Pen ' . num($bal['penalty']), $bal['total'] > 0 ? ($st === 'Overdue' ? 'bad' : 'warn') : '')
@@ -171,6 +171,12 @@ if ($tab === 'overview') {
     } else echo '<p class="muted">Terms are fixed when a manager approves the loan.</p>';
     if ($loan['rejection_reason']) echo '<div class="notice bad"><b>Rejected:</b> ' . e($loan['rejection_reason']) . '</div>';
     echo '</div></div>';
+    $cap = Loans::capacity($loan);
+    echo '<div class="card"><div class="card-h"><h2>Repayment capacity</h2>' . badge($cap['verdict']) . '</div>';
+    desc_list(['Monthly income' => ugx($cap['income']), 'Monthly expenses' => ugx($cap['expenses']), 'Monthly obligations (from the assessment)' => ugx($cap['obligations']), 'Monthly surplus' => '<b>' . ugx($cap['surplus']) . '</b>',
+        'Total to repay' => ugx($cap['total']) . ' (interest ' . ugx($cap['interest']) . ')', 'Monthly instalment (equivalent)' => '<b>' . ugx($cap['instalment']) . '</b>',
+        'Surplus covers the instalment' => $cap['income'] > 0 ? $cap['cover'] . ' times' : '—', 'Instalment as % of income' => $cap['burden'] === null ? '—' : $cap['burden'] . '%'], 2);
+    echo '<p class="muted">Strong: surplus covers the instalment 1.5 times or more. Adequate: 1 to 1.5 times. Insufficient: below 1 time, so the client could not repay from income alone.</p></div>';
 
     if ($st === 'Approved') {
         $exp = Loans::offerExpired($loan);
