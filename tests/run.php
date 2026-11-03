@@ -1311,6 +1311,40 @@ ok($bk['ok'] && is_file($copyDir . '/' . $bk['file']), 'a verified backup is als
 set_setting('backup_copy_dir', '', 1);
 foreach (glob($copyDir . '/*') ?: [] as $f) @unlink($f); @rmdir($copyDir);
 
+// ============================================================ client management: states, next of kin, classification, totals, statement
+section('Client record: states, classification, totals and statement');
+as_('lo');
+$kc = mkclient('Kirabo Doreen', 'CM90000000KKKK', '0772555001', $A);
+as_('admin');
+eq([Clients::state(row('SELECT * FROM clients WHERE id = ?', [$kc]))], ['Active'], 'a new client is Active');
+as_('bm');
+{
+    Clients::setState($kc, 'Inactive', 'No activity for a year');
+    $r = row('SELECT * FROM clients WHERE id = ?', [$kc]);
+    eq([Clients::state($r), $r['status']], ['Inactive', 'Archived'], 'Inactive is shown to the user and stored as the coarse Archived state');
+    as_('lo');
+    throws(fn() => Loans::saveApplication(['client_id' => $kc, 'amount_requested' => '500000', 'purpose' => 'x', 'application_date' => $bdA]), 'active', 'an inactive client cannot get a new loan');
+    as_('bm');
+    Clients::setState($kc, 'Closed', 'Relationship ended');
+    eq(Clients::state(row('SELECT * FROM clients WHERE id = ?', [$kc])), 'Closed', 'a client can be Closed');
+    Clients::setState($kc, 'Blacklisted', 'Fraud');
+    eq(row('SELECT status FROM clients WHERE id = ?', [$kc])['status'], 'Blacklisted', 'Blacklisted keeps its own state');
+    Clients::setState($kc, 'Active', 'Cleared');
+    throws(fn() => Clients::setState($kc, 'Retired', 'x'), 'Invalid status', 'an unknown state is refused');
+    throws(fn() => Clients::setState($kc, 'Inactive', ''), 'reason', 'a reason is required for every status change');
+}
+as_('bm');
+eq(Clients::classification($kc), 'New', 'a client with no loans is classified New');
+eq(Clients::classification($cp), 'Good', 'a client with a loan that is not overdue is classified Good');
+$tt = Clients::totals($cp);
+eq([$tt['borrowed'], $tt['repaid'], $tt['outstanding'], $tt['loans']], [1000000, 0, 1060591, 1], 'totals: borrowed 1,000,000, repaid 0, outstanding principal plus reducing interest');
+$tr = Clients::transactions($cp);
+eq([count($tr) >= 2, end($tr)['balance']], [true, 1060591], 'the transaction history runs to the outstanding balance');
+eq(array_column(Clients::categories(), null, null) !== [], true, 'client categories are available');
+set_setting('client_categories', 'Teacher, Boda boda rider ,Market vendor', 1);
+eq(array_keys(Clients::categories()), ['Teacher', 'Boda boda rider', 'Market vendor'], 'the institution can define its own categories');
+set_setting('client_categories', '', 1);
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();

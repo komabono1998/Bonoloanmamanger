@@ -122,6 +122,26 @@ switch ($doc) {
         doc_foot();
         break;
     }
+    case 'clientstatement': {   // one statement for every loan of a client
+        require_perm('client.view');
+        $c = row('SELECT * FROM clients WHERE id = ?', [$id]);
+        must((bool)$c, 'Client does not exist.');
+        assert_branch((int)$c['branch_id']);
+        assert_portfolio_client($c);
+        audit('Client statement generated', 'Documents', 'client', $id, null, $c['client_no']);
+        $tt = Clients::totals($id);
+        $tr = Clients::transactions($id);
+        doc_head('Client statement ' . $c['client_no']);
+        echo '<div class="doc">'; doc_biz('CLIENT ACCOUNT STATEMENT', $c['client_no'] . ' · as at business date ' . fmt_date(reporting_date()));
+        echo kv(['Client' => $c['full_name'] . ' (' . $c['client_no'] . ')', 'Phone' => $c['phone'], 'Status' => Clients::state($c), 'Total borrowed' => ugx($tt['borrowed']), 'Total repaid' => ugx($tt['repaid']), 'Outstanding' => ugx($tt['outstanding'])]);
+        echo '<table><tr><th>Date</th><th>Loan</th><th>Description</th><th>Component</th><th class="r">Charged</th><th class="r">Paid / waived</th><th class="r">Balance</th></tr>';
+        foreach ($tr as $e) echo '<tr><td>' . e(fmt_date($e['entry_date'])) . '</td><td>' . e($e['loan_no']) . '</td><td>' . e($e['description'] ?: $e['type']) . '</td><td>' . e($e['component']) . '</td><td class="r">' . ($e['debit'] ? num($e['debit']) : '') . '</td><td class="r">' . ($e['credit'] ? num($e['credit']) : '') . '</td><td class="r">' . num($e['balance']) . '</td></tr>';
+        if (!$tr) echo '<tr><td colspan="7">No transactions yet.</td></tr>';
+        echo '</table><p class="muted">Balance is what the client owed after each entry. Penalties are shown as charged.</p>' . sigs(['Prepared by', 'Authorized officer']);
+        echo '</div>';
+        doc_foot();
+        break;
+    }
     case 'voucher': {
         must(can('payment.view') || can('loan.disburse'), 'You do not have permission to perform this action.');
         $d = row('SELECT d.*, l.loan_no, c.full_name, c.client_no, u.full_name AS by_name, a.full_name AS auth_name FROM disbursements d JOIN loans l ON l.id = d.loan_id JOIN clients c ON c.id = d.client_id JOIN users u ON u.id = d.disbursed_by LEFT JOIN users a ON a.id = d.authorized_by WHERE d.id = ?', [$id]);

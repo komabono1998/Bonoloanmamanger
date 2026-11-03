@@ -15,7 +15,13 @@ function client_input(?int $id): array
         'employer' => clean(post('employer')) ?: null, 'business_name' => clean(post('business_name')) ?: null, 'business_location' => clean(post('business_location')) ?: null,
         'monthly_income' => parse_money(post('monthly_income') ?: '0', 'Monthly income', true), 'monthly_expenses' => parse_money(post('monthly_expenses') ?: '0', 'Monthly expenses', true),
         'other_debt' => parse_money(post('other_debt') ?: '0', 'Other existing debt', true), 'notes' => trim(post('notes')) ?: null,
+        'category' => clean(post('category')) ?: null, 'email' => strtolower(trim(post('email'))) ?: null, 'marital_status' => post('marital_status') ?: null, 'residence_type' => post('residence_type') ?: null,
+        'employment_type' => post('employment_type') ?: null, 'income_source' => clean(post('income_source')) ?: null,
+        'kin_name' => clean(post('kin_name')) ?: null, 'kin_relationship' => clean(post('kin_relationship')) ?: null, 'kin_phone' => preg_replace('/[^\d+]/', '', post('kin_phone')) ?: null, 'kin_address' => clean(post('kin_address')) ?: null,
+        'emergency_name' => clean(post('emergency_name')) ?: null, 'emergency_relationship' => clean(post('emergency_relationship')) ?: null, 'emergency_phone' => preg_replace('/[^\d+]/', '', post('emergency_phone')) ?: null,
     ];
+    must($d['email'] === null || filter_var($d['email'], FILTER_VALIDATE_EMAIL), 'The e-mail address is not valid.');
+    must($d['kin_name'] === null || $d['kin_phone'] !== null, 'Give the next of kin a phone number as well as a name.');
     must($d['full_name'] !== '', 'Full name is required.');
     must($d['phone'] !== '' && strlen($d['phone']) >= 9, 'A valid primary phone number is required.');
     if ($d['dob']) must($d['dob'] < today(), 'Date of birth must be in the past.');
@@ -27,7 +33,8 @@ function client_input(?int $id): array
     }
     $policy = setting('phone_duplicate_policy');
     if ($policy !== 'allow') {
-        $dup = row('SELECT client_no, full_name FROM clients WHERE (phone = ? OR phone2 = ?) AND id <> ?', [$d['phone'], $d['phone'], (int)$id]);
+        $tail = '%' . substr(preg_replace('/\D/', '', $d['phone']), -9);   // 0772 123456, +256 772 123456 and 772123456 are the same number
+        $dup = row('SELECT client_no, full_name FROM clients WHERE (phone LIKE ? OR phone2 LIKE ?) AND id <> ?', [$tail, $tail, (int)$id]);
         if ($dup) {
             if ($policy === 'block') throw new AppError('This phone number already belongs to ' . $dup['full_name'] . ' (' . $dup['client_no'] . ').');
             if (empty($_POST['confirm_dup_phone'])) throw new AppError('Warning: this phone number is already registered to ' . $dup['full_name'] . ' (' . $dup['client_no'] . '). If this is a shared household phone, tick "confirm shared phone" and save again.');
@@ -61,7 +68,7 @@ if ($a === 'save') {
         }
         assert_active_branch(branch_id());
         $nid = tx(function () use ($d) {
-            $d += ['client_no' => make_number('client_prefix', 'client', false), 'branch_id' => branch_id(), 'status' => 'Active', 'registered_by' => uid(), 'registered_at' => now()];
+            $d += ['client_no' => make_number('client_prefix', 'client', false), 'branch_id' => branch_id(), 'status' => 'Active', 'client_status' => 'Active', 'registered_by' => uid(), 'registered_at' => now()];
             $nid = insert('clients', $d);
             audit('Client registered', 'Clients', 'client', $nid, null, $d['client_no'] . ' ' . $d['full_name']);
             save_upload('photo', 'client', $nid, 'photo');
@@ -74,15 +81,7 @@ if ($a === 'status') {
     post_action(function () use ($id) {
         require_perm('client.manage');
         $st = post('status');
-        must(in_array($st, ['Active', 'Archived', 'Blacklisted'], true), 'Invalid status.');
-        $reason = clean(post('reason'));
-        must($reason !== '', 'A reason is required.');
-        $c = row('SELECT * FROM clients WHERE id = ?', [$id]);
-        must((bool)$c, 'Client ID does not exist.');
-        assert_active_branch((int)$c['branch_id']);
-        if ($st !== 'Active') must(!val("SELECT COUNT(*) FROM loans WHERE client_id = ? AND status IN ('Active','Overdue','Approved','Submitted','Under Review')", [$id]), 'This client has open loans and cannot be archived or blacklisted.');
-        update('clients', ['status' => $st, 'updated_at' => now(), 'updated_by' => uid()], 'id = :id', ['id' => $id]);
-        audit('Client status changed', 'Clients', 'client', $id, $c['status'], $st, $reason);
+        Clients::setState($id, $st, clean(post('reason')));
         return 'Client status updated to ' . $st . '.';
     });
 }
@@ -133,17 +132,32 @@ if ($a === 'new' || $a === 'edit') {
     echo '<h3 class="full">Contact</h3>';
     field('phone', 'Primary phone', ['type' => 'tel', 'value' => $v('phone'), 'required' => true]);
     field('phone2', 'Alternative phone', ['type' => 'tel', 'value' => $v('phone2')]);
+    field('email', 'E-mail (optional)', ['type' => 'email', 'value' => $v('email')]);
+    field('marital_status', 'Marital status', ['type' => 'select', 'options' => array_combine(Clients::MARITAL, Clients::MARITAL), 'blank' => true, 'value' => $v('marital_status')]);
+    field('category', 'Client category', ['type' => 'select', 'options' => Clients::categories(), 'blank' => true, 'value' => $v('category'), 'help' => 'Used to group and report on clients.']);
+    field('residence_type', 'Residence', ['type' => 'select', 'options' => array_combine(Clients::RESIDENCE, Clients::RESIDENCE), 'blank' => true, 'value' => $v('residence_type')]);
     field('address', 'Residential address', ['value' => $v('address'), 'span' => 2]);
     address_fields($c ?: []);
     echo '<h3 class="full">Economic information</h3>';
+    field('employment_type', 'Employment type', ['type' => 'select', 'options' => array_combine(Clients::EMPLOYMENT, Clients::EMPLOYMENT), 'blank' => true, 'value' => $v('employment_type')]);
     profession_field('occupation', 'Occupation / profession', (string)$v('occupation'));
     field('employer', 'Employer', ['value' => $v('employer')]);
     field('business_name', 'Business name', ['value' => $v('business_name')]);
     field('business_location', 'Business location', ['value' => $v('business_location')]);
+    field('income_source', 'Sources of income', ['value' => $v('income_source'), 'span' => 2, 'placeholder' => 'e.g. shop sales, salary, farm produce, rent']);
     field('monthly_income', 'Monthly income (UGX)', ['type' => 'money', 'value' => $v('monthly_income', 0)]);
     field('monthly_expenses', 'Monthly expenses (UGX)', ['type' => 'money', 'value' => $v('monthly_expenses', 0)]);
     field('other_debt', 'Other existing debt (UGX)', ['type' => 'money', 'value' => $v('other_debt', 0)]);
     echo '<div class="fld"><label>Estimated disposable income</label><div style="padding:.5rem 0;font-weight:650">' . ugx(((int)$v('monthly_income', 0)) - (int)$v('monthly_expenses', 0) - (int)$v('other_debt', 0)) . '</div><small>Income − expenses − debt (updates on save)</small></div>';
+    echo '<h3 class="full">Next of kin</h3>';
+    field('kin_name', 'Full name', ['value' => $v('kin_name'), 'span' => 2]);
+    field('kin_relationship', 'Relationship', ['type' => 'select', 'options' => array_combine(Clients::KIN, Clients::KIN), 'blank' => true, 'value' => $v('kin_relationship')]);
+    field('kin_phone', 'Phone', ['type' => 'tel', 'value' => $v('kin_phone')]);
+    field('kin_address', 'Address', ['value' => $v('kin_address'), 'span' => 4]);
+    echo '<h3 class="full">Emergency contact <small class="muted">(someone other than the next of kin, who can be reached if the client cannot)</small></h3>';
+    field('emergency_name', 'Full name', ['value' => $v('emergency_name'), 'span' => 2]);
+    field('emergency_relationship', 'Relationship', ['type' => 'select', 'options' => array_combine(Clients::KIN, Clients::KIN), 'blank' => true, 'value' => $v('emergency_relationship')]);
+    field('emergency_phone', 'Phone', ['type' => 'tel', 'value' => $v('emergency_phone')]);
     field('notes', 'Notes', ['type' => 'textarea', 'value' => $v('notes'), 'span' => 4]);
     if ($a === 'edit') field('change_reason', 'Reason for correction (audited)', ['span' => 4]);
     field('confirm_dup_phone', 'Confirm shared phone number (household phone)', ['type' => 'checkbox', 'span' => 2]);
@@ -164,20 +178,26 @@ if ($a === 'view') {
     $tab = get('tab', 'overview');
     $act = '';
     if (can('client.manage')) $act .= btn('Edit', url('clients', ['a' => 'edit', 'id' => $id]));
+    if (can('client.view')) $act .= btn('Client statement', url('print', ['doc' => 'clientstatement', 'id' => $id]));
     if (can('loan.create') && $c['status'] === 'Active') $act .= btn('New loan application', url('loans', ['a' => 'new', 'client_id' => $id]), 'primary');
     page_head($c['full_name'], $act, $c['client_no'] . ' · registered ' . fmt_date($c['registered_at']));
     $sens = can('client.sensitive');
     echo '<div class="card"><div class="profile">' . photo_img($photo ? (int)$photo : null) . '<div style="flex:1">';
-    desc_list(['Client ID' => e($c['client_no']), 'Status' => badge($c['status']), 'KYC' => badge($c['kyc_status']), 'Phone' => e($c['phone'] . ($c['phone2'] ? ' / ' . $c['phone2'] : '')),
+    desc_list(['Client ID' => e($c['client_no']), 'Status' => badge(Clients::state($c)), 'Classification' => badge(Clients::classification($id)), 'Category' => e($c['category']), 'KYC' => badge($c['kyc_status']), 'Phone' => e($c['phone'] . ($c['phone2'] ? ' / ' . $c['phone2'] : '')), 'E-mail' => e($c['email']),
         'NIN' => $sens ? e($c['nin']) : '<span class="muted">restricted</span>', 'Gender' => e($c['gender']), 'Date of birth' => e(fmt_date($c['dob'])),
         'Address' => e(implode(', ', array_filter([$c['address'], $c['village'], $c['parish'], $c['subcounty'], $c['county'], $c['district']]))),
-        'Occupation' => e(trim(($c['occupation'] ?? '') . ($c['employer'] ? ' · ' . $c['employer'] : ''))),
+        'Marital status' => e($c['marital_status']), 'Residence' => e($c['residence_type']),
+        'Occupation' => e(trim(($c['occupation'] ?? '') . ($c['employer'] ? ' · ' . $c['employer'] : '') . ($c['employment_type'] ? ' (' . $c['employment_type'] . ')' : ''))), 'Income sources' => e($c['income_source']),
+        'Next of kin' => e(trim(($c['kin_name'] ?? '') . ($c['kin_relationship'] ? ' (' . $c['kin_relationship'] . ')' : '') . ($c['kin_phone'] ? ' · ' . $c['kin_phone'] : '') . ($c['kin_address'] ? ' · ' . $c['kin_address'] : ''))),
+        'Emergency contact' => e(trim(($c['emergency_name'] ?? '') . ($c['emergency_relationship'] ? ' (' . $c['emergency_relationship'] . ')' : '') . ($c['emergency_phone'] ? ' · ' . $c['emergency_phone'] : ''))),
         'Business' => e(trim(($c['business_name'] ?? '') . ($c['business_location'] ? ' · ' . $c['business_location'] : '')))], 3);
     echo '</div></div></div>';
-    tabs(['overview' => 'Overview', 'kyc' => 'KYC & documents', 'loans' => 'Loans', 'payments' => 'Payments & receipts', 'guarantors' => 'Guarantors', 'securities' => 'Securities', 'credits' => 'Credits & statements', 'admin' => 'Status & photo'], $tab);
+    tabs(['overview' => 'Overview', 'kyc' => 'KYC & documents', 'loans' => 'Loans', 'payments' => 'Payments & receipts', 'transactions' => 'Transactions', 'guarantors' => 'Guarantors', 'securities' => 'Securities', 'credits' => 'Credits & statements', 'admin' => 'Status & photo'], $tab);
 
     if ($tab === 'overview') {
         $ex = Loans::clientExposure($id);
+        $tt = Clients::totals($id);
+        echo '<div class="kpis">' . kpi('Total borrowed', ugx($tt['borrowed']), 'principal released, all loans') . kpi('Total repaid', ugx($tt['repaid']), 'payments received, all loans', 'ok') . '</div>';
         echo '<div class="kpis">' . kpi('Loans taken', num(val("SELECT COUNT(*) FROM loans WHERE client_id = ? AND disbursed_at IS NOT NULL", [$id])))
             . kpi('Outstanding balance', ugx($ex['outstanding']), '', $ex['outstanding'] ? 'warn' : '') . kpi('Overdue loans', num($ex['overdue_count']), '', $ex['overdue_count'] ? 'bad' : '')
             . kpi('Settled loans', num($ex['closed_count']), '', 'muted') . kpi('Open credit', ugx((int)val("SELECT COALESCE(SUM(remaining),0) FROM customer_credits WHERE client_id = ? AND status='Open'", [$id]))) . '</div>';
@@ -229,6 +249,19 @@ if ($a === 'view') {
         data_table(['receipt_no' => 'Receipt', 'business_date' => ['Date', 'date'], 'loan_no' => 'Loan', 'amount' => ['Amount', 'money'], 'method' => 'Method', 'reference' => 'Reference', 'status' => ['Status', 'badge']], $ps,
             ['link' => fn($r) => url('receipts', ['a' => 'view', 'id' => $r['id']]), 'empty' => 'No payments yet.']);
     }
+    if ($tab === 'transactions') {
+        $tr = Clients::transactions($id);
+        echo '<div class="card"><div class="card-h"><h2>Transaction history</h2><span>' . btn('Client statement', url('print', ['doc' => 'clientstatement', 'id' => $id]), 'sm');
+        if (can('report.export')) {
+            echo ' <details class="dl"><summary class="btn sm primary">' . icon('download', 14) . ' Download</summary><div class="dl-menu">';
+            foreach (ReportRun::FORMATS as $fk => [$fl, $fi]) echo '<a href="' . e(url('export', ['kind' => 'clientstatement', 'id' => $id, 'format' => $fk])) . '">' . icon($fi, 15) . ' ' . e($fl) . '</a>';
+            echo '</div></details>';
+        }
+        echo '</span></div><p class="muted">Every charge, payment, waiver and reversal on every loan of this client, with what the client owed after each one.</p>';
+        data_table(['entry_date' => ['Date', 'date'], 'loan_no' => 'Loan', 'description' => 'Description', 'component' => 'Component', 'debit' => ['Charged', 'money'], 'credit' => ['Paid / waived', 'money'], 'balance' => ['Balance', 'money']],
+            array_reverse($tr), ['class' => 'nofilter', 'empty' => 'No transactions yet.']);
+        echo '</div>';
+    }
     if ($tab === 'guarantors') {
         $gs = rows("SELECT g.id, g.guarantor_no, g.surname || ' ' || g.first_name AS name, g.phone, l.loan_no, lg.guarantee_amount, lg.status FROM loan_guarantors lg
                     JOIN guarantors g ON g.id = lg.guarantor_id JOIN loans l ON l.id = lg.loan_id WHERE lg.client_id = ? ORDER BY lg.id DESC", [$id]);
@@ -254,9 +287,9 @@ if ($a === 'view') {
         form_open(url('clients', ['a' => 'photo', 'id' => $id]), ['upload' => true, 'attrs' => 'style="grid-template-columns:1fr"']);
         photo_field('photo', 'Photograph', ['span' => 1, 'current' => $photo ? (int)$photo : null]);
         echo '<div class="form-actions">'; submit_btn('Upload'); echo '</div>'; form_close();
-        echo '</div><div class="card"><h2>Client status</h2><p class="muted">Clients are never deleted. Archive inactive clients; blacklist to block new loans.</p>';
+        echo '</div><div class="card"><h2>Client status</h2><p class="muted">Clients are never deleted. <b>Inactive</b>: dormant, can be reactivated. <b>Blacklisted</b>: blocked from new loans. <b>Closed</b>: relationship ended; nothing owed.</p>';
         form_open(url('clients', ['a' => 'status', 'id' => $id]), ['attrs' => 'style="grid-template-columns:1fr" data-confirm="Change this client\'s status?"']);
-        field('status', 'New status', ['type' => 'select', 'options' => ['Active' => 'Active', 'Archived' => 'Archived', 'Blacklisted' => 'Blacklisted'], 'value' => $c['status']]);
+        field('status', 'New status', ['type' => 'select', 'options' => Clients::STATES, 'value' => Clients::state($c)]);
         field('reason', 'Reason', ['required' => true]);
         echo '<div class="form-actions">'; submit_btn('Update status', 'danger'); echo '</div>'; form_close();
         echo '</div></div>';
@@ -265,17 +298,18 @@ if ($a === 'view') {
 }
 
 // ----------------------------------------------------------------- list
-$q = get('q'); $st = get('status', 'Active');
+$q = get('q'); $st = get('status', 'Active'); $cat = get('category');
 $where = [branch_scope('c.branch_id', branch_filter_ids((int)get('branch'))) . client_scope('c')]; $p = [];
 if ($q !== '') { $where[] = '(c.full_name LIKE ? OR c.client_no LIKE ? OR c.phone LIKE ? OR c.phone2 LIKE ? OR c.nin LIKE ?)'; array_push($p, "%$q%", "%$q%", "%$q%", "%$q%", "%$q%"); }
-if ($st !== '' && $st !== 'all') { $where[] = 'c.status = ?'; $p[] = $st; }
+if ($st !== '' && $st !== 'all') { $where[] = 'COALESCE(c.client_status, c.status) = ?'; $p[] = $st; }
+if ($cat !== '') { $where[] = 'c.category = ?'; $p[] = $cat; }
 $list = rows("SELECT c.*, (SELECT COUNT(*) FROM loans l WHERE l.client_id = c.id AND l.status IN ('Active','Overdue')) AS open_loans,
               COALESCE((SELECT SUM(b.total_out) FROM v_loan_balances b JOIN loans l ON l.id=b.loan_id WHERE l.client_id = c.id AND l.status IN ('Active','Overdue')),0) AS owed
               FROM clients c WHERE " . implode(' AND ', $where) . ' ORDER BY c.id DESC LIMIT 500', $p);
 page_head('Clients', can('client.manage') ? btn('Register client', url('clients', ['a' => 'new']), 'primary') : '', 'One authoritative record per borrower.');
-filter_bar((count(accessible_branch_ids()) > 1 ? ['branch' => ['label' => 'Branch', 'type' => 'select', 'all' => 'All my branches', 'options' => branch_options()]] : []) + ['q' => ['label' => 'Search', 'placeholder' => 'Name, Client ID, phone or NIN'], 'status' => ['label' => 'Status', 'type' => 'select', 'all' => 'All', 'options' => ['Active' => 'Active', 'Archived' => 'Archived', 'Blacklisted' => 'Blacklisted']]], ['q' => $q, 'status' => $st === 'all' ? '' : $st, 'branch' => get('branch')], 'clients');
+filter_bar((count(accessible_branch_ids()) > 1 ? ['branch' => ['label' => 'Branch', 'type' => 'select', 'all' => 'All my branches', 'options' => branch_options()]] : []) + ['q' => ['label' => 'Search', 'placeholder' => 'Name, Client ID, phone or NIN'], 'status' => ['label' => 'Status', 'type' => 'select', 'all' => 'All', 'options' => Clients::STATES], 'category' => ['label' => 'Category', 'type' => 'select', 'all' => 'All', 'options' => Clients::categories()]], ['q' => $q, 'status' => $st === 'all' ? '' : $st, 'category' => $cat, 'branch' => get('branch')], 'clients');
 $brn = array_column(rows('SELECT id, name FROM branches'), 'name', 'id');
-foreach ($list as &$r) $r['branch'] = $brn[$r['branch_id']] ?? '';
+foreach ($list as &$r) { $r['branch'] = $brn[$r['branch_id']] ?? ''; $r['cstate'] = Clients::state($r); }
 unset($r);
-data_table((count(accessible_branch_ids()) > 1 ? ['branch' => 'Branch'] : []) + ['client_no' => 'Client ID', 'full_name' => 'Name', 'phone' => 'Phone', 'district' => 'District', 'open_loans' => ['Open loans', 'num'], 'owed' => ['Owed', 'money'], 'status' => ['Status', 'badge'], 'registered_at' => ['Registered', 'date']], $list,
+data_table((count(accessible_branch_ids()) > 1 ? ['branch' => 'Branch'] : []) + ['client_no' => 'Client ID', 'full_name' => 'Name', 'phone' => 'Phone', 'district' => 'District', 'open_loans' => ['Open loans', 'num'], 'owed' => ['Owed', 'money'], 'category' => 'Category', 'cstate' => ['Status', 'badge'], 'registered_at' => ['Registered', 'date']], $list,
     ['link' => fn($r) => url('clients', ['a' => 'view', 'id' => $r['id']]), 'empty' => 'No clients match.']);

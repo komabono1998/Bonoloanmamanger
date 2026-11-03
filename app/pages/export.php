@@ -30,6 +30,36 @@ if ($kind === 'report') {
         default: header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename="' . $file . '.csv"'); echo ReportRun::csv($def, $run, $lines);
     }
     exit;
+} elseif ($kind === 'clientstatement') {   // all of a client's transactions in any format
+    require_perm('client.view');
+    $c = row('SELECT * FROM clients WHERE id = ?', [(int)get('id')]);
+    must((bool)$c, 'Client does not exist.');
+    assert_branch((int)$c['branch_id']);
+    assert_portfolio_client($c);
+    $tt = Clients::totals((int)$c['id']);
+    $tr = Clients::transactions((int)$c['id']);
+    $cols = ['entry_date' => ['Date', 'date'], 'loan_no' => 'Loan', 'description' => 'Description', 'component' => 'Component', 'debit' => ['Charged', 'money'], 'credit' => ['Paid / waived', 'money'], 'balance' => ['Balance', 'money']];
+    $def = ['id' => $c['client_no'], 'title' => 'Client Statement', 'cat' => 'D', 'filters' => '', 'note' => '', 'available' => true, 'info' => ''];
+    $run = ['rep' => ['cols' => $cols, 'rows' => $tr, 'totals' => ['debit', 'credit'], 'note' => ''], 'total' => count($tr), 'shown' => count($tr), 'applicable' => []];
+    $lines = [business_name(), $c['client_no'] . ' · Client account statement', 'Client: ' . $c['full_name'] . ' · ' . $c['phone'] . ' · Status ' . Clients::state($c),
+        'Total borrowed ' . ugx($tt['borrowed']) . ' · Total repaid ' . ugx($tt['repaid']) . ' · Outstanding ' . ugx($tt['outstanding']), 'Generated on ' . fmt_dt(now()) . ' by ' . user()['full_name'] . ' (' . user()['role'] . ')'];
+    $fmt = (string)get('format', 'pdf');
+    must(in_array($fmt, ['pdf', 'xlsx', 'xls', 'csv', 'doc', 'json'], true), 'Unknown download format.');
+    insert('export_history', ['at' => now(), 'user_id' => uid(), 'kind' => 'clientstatement:' . $c['client_no'], 'format' => $fmt, 'rows_total' => count($tr)]);
+    audit('Data exported', 'Export', 'export', 'clientstatement:' . $c['client_no'], null, count($tr) . ' entries (' . $fmt . ')');
+    while (ob_get_level() > 0) ob_end_clean();
+    $file = 'Client_Statement_' . preg_replace('/[^A-Za-z0-9-]+/', '_', $c['client_no']) . '_' . date('Ymd');
+    header('X-Content-Type-Options: nosniff');
+    $p = ReportRun::params([]);
+    switch ($fmt) {
+        case 'pdf': header('Content-Type: application/pdf'); header('Content-Disposition: attachment; filename="' . $file . '.pdf"'); echo ReportRun::pdf($def, $run, $lines); break;
+        case 'xlsx': header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); header('Content-Disposition: attachment; filename="' . $file . '.xlsx"'); echo ReportRun::xlsx($def, $run, $lines); break;
+        case 'xls': header('Content-Type: application/vnd.ms-excel; charset=utf-8'); header('Content-Disposition: attachment; filename="' . $file . '.xls"'); echo ReportRun::xls($def, $run, $lines); break;
+        case 'doc': header('Content-Type: application/msword; charset=utf-8'); header('Content-Disposition: attachment; filename="' . $file . '.doc"'); echo ReportRun::doc($def, $run, $lines); break;
+        case 'json': header('Content-Type: application/json; charset=utf-8'); header('Content-Disposition: attachment; filename="' . $file . '.json"'); echo ReportRun::json($def, $p, $run, $lines); break;
+        default: header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename="' . $file . '.csv"'); echo ReportRun::csv($def, $run, $lines);
+    }
+    exit;
 } elseif ($kind === 'schedule') {   // one loan's repayment schedule in any format (projected from the approved terms, or final once disbursed)
     require_perm('loan.view');
     $l = Loans::get((int)get('id'));

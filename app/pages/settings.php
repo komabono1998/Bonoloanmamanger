@@ -51,6 +51,7 @@ $GROUPS = [
         'alloc_order' => ['Payment allocation priority', 'select', ['penalty,fee,interest,principal' => 'Penalty → Fees → Interest → Principal', 'fee,interest,principal,penalty' => 'Fees → Interest → Principal → Penalty',
             'interest,principal,penalty,fee' => 'Interest → Principal → Penalty → Fees', 'principal,interest,penalty,fee' => 'Principal → Interest → Penalty → Fees', 'interest,penalty,fee,principal' => 'Interest → Penalty → Fees → Principal']],
         'reversal_independent_approval' => ['Payment reversals need an independent approver', 'checkbox', 'Recommended ON: the requester can never approve their own reversal.'],
+        'client_categories' => ['Client categories (comma-separated)', 'text', 'The list offered when registering a client, for example: Individual, Salaried employee, Small business / trader, Farmer. Leave blank for the standard list.'],
         'phone_duplicate_policy' => ['Duplicate phone numbers', 'select', ['warn' => 'Warn (allow shared phones after confirmation)', 'block' => 'Block', 'allow' => 'Allow silently']],
     ]],
     'eod' => ['Cash & End of Day', 'settings.policy', [
