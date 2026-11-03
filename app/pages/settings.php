@@ -88,7 +88,9 @@ $GROUPS = [
         'temp_password_policy' => ['Temporary passwords (set by an administrator)', 'select', ['remind' => 'Everything works; remind the person to choose their own (recommended)', 'lock' => 'Lock the menu until they choose their own password']], 'temp_password_grace_days' => ['Days a temporary password may be used before the menu locks', 'number'],
         'mfa_required_roles' => ['Roles that must use multi-factor authentication', 'roles', 'System Administrator is always included.'],
         'backup_dir' => ['Backup folder', 'text', 'Relative to the app folder, or an absolute path on a separate volume. (BACKUP_DIR in the environment overrides this.)'],
-        'backup_auto_hours' => ['Automatic backup if the last one is older than (hours, 0 = off)', 'number'], 'backup_keep' => ['Backups to keep', 'number'],
+        'backup_auto_hours' => ['Automatic backup if the last one is older than (hours, 0 = off)', 'number'], 'backup_keep' => ['Daily backups to keep', 'number'],
+        'backup_weekly' => ['Also keep a weekly backup', 'checkbox', 'One extra backup a week, kept much longer than the daily ones. Recommended ON.'], 'backup_weekly_keep' => ['Weekly backups to keep', 'number'],
+        'dr_contacts' => ['Who to call in a disaster', 'text', 'Names and phone numbers shown on the recovery plan, for example: System Administrator 0772 000000; hosting support 0700 000000.'],
         'backup_copy_dir' => ['Also copy every backup to this folder', 'text', 'A USB disk, network drive or cloud-synced folder (an absolute path). Every verified backup is copied there at once, so a copy exists away from the server.'],
         'restore_requires_authorization' => ['A restore needs COO authorization first', 'checkbox', 'Recommended ON (controlled recovery).'],
         'admin_manages_policy' => ['Administrator may also configure interest rates, fees, penalties and approval limits', 'checkbox', 'ON: the administrator configures everything here. OFF: once a COO exists, only the COO can change financial policy (strict separation of duties).'],
@@ -149,6 +151,7 @@ if ($a === 'save') post_action(function () use ($GROUPS, $tab) {
             if ($key === 'session_timeout_min') must((int)$v >= 1 && (int)$v <= 480, 'Session timeout must be between 1 and 480 minutes.');
             if ($key === 'currency') { $v = strtoupper(trim($v)); must(preg_match('/^[A-Z]{3}$/', $v) === 1, 'The currency code is three letters, for example UGX.'); }
             if ($key === 'receipt_title') must($v !== '' && mb_strlen($v) <= 40, 'The receipt heading is required (up to 40 characters).');
+            if ($key === 'backup_weekly_keep') must((int)$v >= 1 && (int)$v <= 104, 'Keep between 1 and 104 weekly backups.');
             if ($key === 'password_history') must((int)$v >= 0 && (int)$v <= 24, 'Password history must be between 0 and 24.');
             if ($key === 'lockout_attempts') must((int)$v >= 3 && (int)$v <= 20, 'Failed sign-ins before locking must be between 3 and 20.');
             if ($key === 'lockout_minutes') must((int)$v >= 1 && (int)$v <= 1440, 'Lock time must be between 1 and 1440 minutes.');

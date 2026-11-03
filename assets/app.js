@@ -7,6 +7,36 @@
     var tbody = t.tBodies[0];
     if (!tbody) return;
     var rows = tbody.querySelectorAll('tr');
+    // pagination: long tables show a page at a time (25 / 50 / 100 / all), keeping filter and sort working across pages
+    var dataRows = function () { return Array.prototype.filter.call(tbody.rows, function (r) { return r.cells.length > 1; }); };
+    t._size = 25; t._page = 0;
+    var pager = null;
+    t._refresh = function () {
+      var all = dataRows(), vis = all.filter(function (r) { return !r.dataset.f; }), size = t._size;
+      if (!size) { all.forEach(function (r) { r.style.display = r.dataset.f ? 'none' : ''; }); }
+      else {
+        var pages = Math.max(1, Math.ceil(vis.length / size));
+        if (t._page >= pages) t._page = pages - 1;
+        all.forEach(function (r) { r.style.display = 'none'; });
+        vis.slice(t._page * size, (t._page + 1) * size).forEach(function (r) { r.style.display = ''; });
+      }
+      if (!pager) return;
+      var from = size ? t._page * size + 1 : 1, to = size ? Math.min(vis.length, (t._page + 1) * size) : vis.length;
+      pager.querySelector('.pg-info').textContent = vis.length ? 'Showing ' + from + '–' + to + ' of ' + vis.length : 'No matching rows';
+      pager.querySelector('.pg-prev').disabled = !size || t._page === 0;
+      pager.querySelector('.pg-next').disabled = !size || to >= vis.length;
+    };
+    if (dataRows().length > 25) {
+      pager = document.createElement('div');
+      pager.className = 'pager';
+      pager.innerHTML = '<span class="pg-info"></span><span class="pg-ctl"><button type="button" class="btn sm pg-prev">&lsaquo; Previous</button> <button type="button" class="btn sm pg-next">Next &rsaquo;</button> ' +
+        '<select class="pg-size" aria-label="Rows per page"><option value="25">25 per page</option><option value="50">50 per page</option><option value="100">100 per page</option><option value="0">All rows</option></select></span>';
+      t.closest('.tbl-wrap').after(pager);
+      pager.querySelector('.pg-prev').addEventListener('click', function () { t._page--; t._refresh(); });
+      pager.querySelector('.pg-next').addEventListener('click', function () { t._page++; t._refresh(); });
+      pager.querySelector('.pg-size').addEventListener('change', function (e) { t._size = parseInt(e.target.value, 10); t._page = 0; t._refresh(); });
+      t._refresh();
+    }
     if (rows.length > 8 && !t.classList.contains('nofilter')) {
       var tools = document.createElement('div');
       tools.className = 'tbl-tools';
@@ -14,7 +44,8 @@
       t.closest('.tbl-wrap').before(tools);
       tools.firstChild.addEventListener('input', function (e) {
         var q = e.target.value.toLowerCase();
-        tbody.querySelectorAll('tr').forEach(function (r) { r.style.display = r.textContent.toLowerCase().indexOf(q) > -1 ? '' : 'none'; });
+        tbody.querySelectorAll('tr').forEach(function (r) { if (r.textContent.toLowerCase().indexOf(q) > -1) delete r.dataset.f; else r.dataset.f = '1'; });
+        t._page = 0; t._refresh();
       });
     }
     t.tHead.querySelectorAll('th').forEach(function (th, i) {
@@ -30,6 +61,7 @@
           return (va > vb ? 1 : va < vb ? -1 : 0) * dir;
         });
         arr.forEach(function (r) { tbody.appendChild(r); });
+        if (t._refresh) t._refresh();
       });
     });
   });
@@ -337,3 +369,19 @@
   }
   f.addEventListener('input', render); f.addEventListener('change', render); render();
 })();
+
+/* Printing shows every row, not just the current page. */
+(function () {
+  var tbls = function () { return document.querySelectorAll('table.datatable'); };
+  window.addEventListener('beforeprint', function () { tbls().forEach(function (t) { Array.prototype.forEach.call(t.tBodies[0].rows, function (r) { r.style.display = ''; }); }); });
+  window.addEventListener('afterprint', function () { tbls().forEach(function (t) { if (t._refresh) t._refresh(); }); });
+})();
+
+/* Press / anywhere (outside a field) to jump to the search box. */
+document.addEventListener('keydown', function (e) {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+  var t = e.target, tag = (t.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || t.isContentEditable) return;
+  var q = document.querySelector('.gsearch input[type=search]');
+  if (q) { e.preventDefault(); q.focus(); q.select(); }
+});

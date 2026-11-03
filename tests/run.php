@@ -2132,6 +2132,61 @@ if ($openLoan) throws(fn() => BranchPerf::moveClient($openLoan, (int)val('SELECT
 as_('lo', $A);
 throws(fn() => BranchPerf::moveClient($mv, $A, 'x'), 'head office', 'a loan officer cannot move clients between branches');
 
+
+// ============================================================ backup and disaster recovery
+section('Backups: fingerprints, trial restore, weekly copy, data export');
+as_('admin', $A);
+$bk = Backup::create('Manual');
+ok($bk['ok'], 'a backup is created and verified');
+$bh = row('SELECT * FROM backup_history WHERE file = ?', [$bk['file']]);
+ok(strlen((string)$bh['checksum']) === 64, 'the backup carries a fingerprint');
+[$vok, $vmsg] = Backup::verifyStored((int)$bh['id']);
+ok($vok && str_contains($vmsg, 'matches its fingerprint'), 'a stored backup can be re-verified against its fingerprint');
+if (db_driver() === 'sqlite') {
+    [$tok, $tmsg, $tc] = Backup::testRestore((int)$bh['id']);
+    ok($tok && $tc['users'] > 0 && $tc['loans'] >= 0 && isset($tc['audit_logs']), 'a trial restore opens the backup and reads its key tables without touching the live database');
+    $fpath = Backup::dir() . '/' . $bk['file'];
+    $orig = file_get_contents($fpath);
+    file_put_contents($fpath, $orig . 'tampered');
+    [$bad, $badmsg] = Backup::verifyStored((int)$bh['id']);
+    ok(!$bad && str_contains($badmsg, 'CHANGED'), 'a backup that was altered afterwards is detected and not trusted');
+    file_put_contents($fpath, $orig);
+    ok(Backup::verifyStored((int)$bh['id'])[0], 'the restored file verifies again');
+}
+$wk0 = (int)val("SELECT COUNT(*) FROM backup_history WHERE type = 'Weekly' AND status = 'Success'");
+set_setting('backup_weekly', '1', 1); set_setting('backup_auto_hours', '0', 1);
+Backup::autoIfDue();
+eq((int)val("SELECT COUNT(*) FROM backup_history WHERE type = 'Weekly' AND status = 'Success'"), $wk0 + 1, 'a weekly backup is made automatically');
+Backup::autoIfDue();
+eq((int)val("SELECT COUNT(*) FROM backup_history WHERE type = 'Weekly' AND status = 'Success'"), $wk0 + 1, 'only one weekly backup is made per week');
+set_setting('backup_auto_hours', '24', 1);
+$rs = Backup::recoveryStatus();
+ok($rs['last'] && $rs['last_weekly'] && is_bool($rs['separate_copy']), 'the recovery plan can state what exists: last backup, weekly copy, separate location');
+
+$tar = Backup::exportData();
+ok(is_file($tar) && filesize($tar) > 1000, 'a full data export is produced');
+$ph = new PharData($tar);
+$names = []; foreach (new RecursiveIteratorIterator($ph) as $f) $names[] = basename((string)$f);
+ok(in_array('clients.csv', $names, true) && in_array('payments.csv', $names, true) && in_array('README.txt', $names, true), 'the export holds one CSV per table');
+$usersCsv = file_get_contents('phar://' . $tar . '/users.csv');
+ok(!str_contains(strtolower(strtok($usersCsv, "\n")), 'password_hash') && !str_contains($usersCsv, '$2y$'), 'passwords are never part of the export');
+$setCsv = file_get_contents('phar://' . $tar . '/settings.csv');
+ok(!str_contains($setCsv, encrypt_secret('x')) , 'secret settings are blanked in the export');
+unset($ph); @unlink($tar);
+
+
+// ============================================================ performance and usability
+section('Performance: the everyday lookups use indexes');
+if (db_driver() === 'sqlite') {
+    foreach ([['SELECT * FROM payments WHERE client_id = 1', 'ix_payments_client'], ['SELECT * FROM clients WHERE phone = \'0772\'', 'clients'], ['SELECT * FROM loans WHERE branch_id = 1 AND status = \'Active\'', 'ix_loans_branch_status'],
+              ['SELECT * FROM audit_logs WHERE module = \'Loans\' AND at > \'2020\'', 'ix_audit_module_at'], ['SELECT * FROM repayment_schedules WHERE loan_id = 1 AND version = 1', 'ix_sched_loan'],
+              ['SELECT * FROM cash_movements WHERE ref_type = \'payment\' AND ref_id = 1', 'ix_cashmov_ref'], ['SELECT * FROM expenses WHERE branch_id = 1 AND status = \'Pending\'', 'ix_expenses_branch_status']] as [$sqlq, $idx]) {
+        $plan = implode(' ', array_column(rows('EXPLAIN QUERY PLAN ' . $sqlq), 'detail'));
+        ok(stripos($plan, 'USING') !== false && !preg_match('/^SCAN\b/i', trim($plan)), "the lookup \"" . substr($sqlq, 0, 60) . "\" uses an index");
+    }
+}
+ok(is_file(BASE_PATH . '/assets/app.js') && str_contains(file_get_contents(BASE_PATH . '/assets/app.js'), 'pg-size') && str_contains(file_get_contents(BASE_PATH . '/assets/app.js'), "e.key !== '/'"), 'long tables are paged and / jumps to the search box');
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();

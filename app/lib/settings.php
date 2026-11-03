@@ -93,7 +93,7 @@ function setting_defaults(): array
         // backups
         'backup_dir' => 'storage/backups',
         'backup_auto_hours' => '24',
-        'backup_keep' => '60',
+        'backup_keep' => '60', 'backup_weekly' => '1', 'backup_weekly_keep' => '8', 'dr_contacts' => '',
         // documents / reports
         'receipt_footer' => 'Thank you for your payment. Keep this receipt for your records.',
         'receipt_paper' => 'A4',

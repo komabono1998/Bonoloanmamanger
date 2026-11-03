@@ -15,6 +15,32 @@ if ($a === 'download') {
     readfile(Backup::dir() . '/' . $f);
     exit;
 }
+if ($a === 'verify') post_action(function () {
+    require_perm('backup.manage');
+    [$ok, $msg] = Backup::verifyStored((int)post('id'));
+    audit($ok ? 'Backup verified' : 'Backup verification FAILED', 'Backup', 'backup', (string)post('id'), null, $msg);
+    if (!$ok) throw new AppError($msg);
+    return [$msg, url('backup')];
+});
+if ($a === 'testrestore') post_action(function () {
+    require_perm('backup.manage');
+    [$ok, $msg, $counts] = Backup::testRestore((int)post('id'));
+    audit($ok ? 'Backup restore tested' : 'Backup restore test FAILED', 'Backup', 'backup', (string)post('id'), null, $msg . ($counts ? ' ' . json_encode($counts) : ''));
+    if (!$ok) throw new AppError($msg);
+    return [$msg . ($counts ? ' Records found: ' . implode(', ', array_map(fn($k, $v) => number_format($v) . ' ' . str_replace('_', ' ', $k), array_keys($counts), $counts)) . '.' : ''), url('backup')];
+});
+if ($a === 'export') {
+    require_perm('backup.manage');
+    $tar = Backup::exportData();
+    audit('Data exported', 'Backup', 'database', 'export', null, 'all tables (CSV)');
+    q('INSERT INTO export_history(at, user_id, kind, format, rows_total) VALUES (?,?,?,?,?)', [now(), uid(), 'Full data export', 'tar of CSV', 0]);
+    while (ob_get_level() > 0) ob_end_clean();
+    header('Content-Type: application/x-tar');
+    header('Content-Disposition: attachment; filename="' . 'bono' . '_data_export_' . date('Ymd') . '.tar"');
+    header('Content-Length: ' . filesize($tar));
+    readfile($tar); @unlink($tar);
+    exit;
+}
 if ($a === 'create') post_action(function () {
     require_perm('backup.manage');
     $r = Backup::create('Manual');
@@ -102,6 +128,26 @@ if (can('backup.manage')) {
     echo btn('Run integrity check', url('backup', ['check' => 1]), 'primary') . '</div></div>';
 }
 
+$rs = Backup::recoveryStatus();
+echo '<div class="grid g2"><div class="card"><h2>Recovery plan</h2>';
+$chk = fn(bool $ok, string $yes, string $no) => '<li>' . ($ok ? '<span class="ico-ok">&#10003;</span> ' . e($yes) : '<span class="ico-bad">&#10007;</span> ' . e($no)) . '</li>';
+echo '<ul class="checklist" style="list-style:none;padding:0;margin:0 0 .6rem">'
+    . $chk($rs['age_hours'] !== null && $rs['age_hours'] <= 36, 'A verified backup exists from ' . ($rs['last'] ? fmt_dt($rs['last']['at']) : ''), 'No recent verified backup. Back up now.')
+    . $chk((bool)$rs['last_weekly'], 'A weekly backup exists (' . ($rs['last_weekly'] ? fmt_dt($rs['last_weekly']) : '') . ')', 'No weekly backup yet; one is made automatically within a week.')
+    . $chk($rs['separate_copy'], 'Backups are also copied to a separate location: ' . $rs['copy_dir'], 'Backups live only on this server. Set a second location (Settings → Security & recovery) so a server loss cannot take the backups with it.')
+    . $chk((bool)$rs['last_tested'] && strtotime($rs['last_tested']) > time() - 90 * 86400, 'A trial restore was done on ' . ($rs['last_tested'] ? fmt_dt($rs['last_tested']) : ''), 'No trial restore in the last 90 days. Test one below: an untested backup is only a hope.')
+    . '</ul>';
+echo '<h3>If the system is lost</h3><ol class="muted" style="margin:.2rem 0 .6rem 1.1rem;padding:0"><li>Stay calm and stop everyone from entering data. Write down the time of the last transaction anyone remembers.</li>'
+    . '<li>Restore the server or hosting (or start a new one) and install the system.</li>'
+    . '<li>Take the newest verified backup from the separate location, upload it here (Upload a backup file) and use <b>Test restore</b> on it.</li>'
+    . '<li>Ask the COO to authorize the restore, then restore. Work done after that backup is re-entered from paper receipts and bank / mobile statements.</li>'
+    . '<li>Run the data integrity check, reconcile every till and bank account for the affected days, and write up what happened.</li></ol>';
+echo '<p class="muted">Recovery objectives: RTO ' . e(setting('rto_hours') !== '' ? setting('rto_hours') . ' h' : 'not set') . ' · RPO ' . e(setting('rpo_hours') !== '' ? setting('rpo_hours') . ' h' : 'not set') . '. Who to call: ' . e(setting('dr_contacts') !== '' ? setting('dr_contacts') : 'not recorded (Settings → Security & recovery)') . '.</p>';
+echo '</div><div class="card"><h2>Data export</h2><p class="muted">Every table as a CSV file in one archive, for review or to move to another system. Passwords, MFA secrets and API keys are never included. The export is recorded in the audit trail.</p>';
+if (can('backup.manage')) echo btn('Download full data export', url('backup', ['a' => 'export']), 'primary');
+else echo '<p class="muted">Only a user who manages backups can export all data.</p>';
+echo '<h3>Who can do what</h3><p class="muted">Making and downloading backups, restoring and exporting are limited to the System Administrator. A restore also needs the COO to authorize it, and the person who asks cannot authorize it. Every action here is in the audit trail.</p></div></div>';
+
 $hist = rows('SELECT h.*, u.full_name FROM backup_history h LEFT JOIN users u ON u.id = h.user_id ORDER BY h.id DESC LIMIT 100');
 $authorized = array_column(rows("SELECT reason FROM approval_requests WHERE type = 'restore' AND status = 'Approved' AND decided_at > ?", [date('Y-m-d H:i:s', time() - 86400)]), 'reason');
 echo '<div class="card"><h2>Backup history</h2>';
@@ -110,6 +156,7 @@ data_table(['at' => ['When', 'dt'], 'type' => 'Type', 'file' => 'File', 'size' =
     'act' => ['', function ($r) use ($authorized) {
         if (!can('backup.manage') || $r['status'] !== 'Success' || !$r['file'] || !is_file(Backup::dir() . '/' . $r['file'])) return '';
         $o = '<a class="btn sm" href="' . e(url('backup', ['a' => 'download', 'file' => $r['file']])) . '">Download</a> ';
+        foreach (['verify' => 'Verify', 'testrestore' => 'Test restore'] as $act => $lbl) $o .= '<form method="post" action="' . e(url('backup', ['a' => $act])) . '" style="display:inline">' . csrf_field() . '<input type="hidden" name="id" value="' . (int)$r['id'] . '"><button class="btn sm">' . $lbl . '</button></form> ';
         $isAuth = false;
         foreach ($authorized as $x) if (str_starts_with($x, $r['file'] . ' — ')) $isAuth = true;
         if (setting('restore_requires_authorization') !== '0' && !$isAuth) {

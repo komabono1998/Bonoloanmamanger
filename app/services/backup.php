@@ -99,8 +99,8 @@ final class Backup
         }
         $filesMsg = '';
         if ($ok && Storage::driver() === 'local') { $filesMsg = self::backupFiles($name); }
-        q('INSERT INTO backup_history(at, type, file, size, status, verified, message, user_id) VALUES (?,?,?,?,?,?,?,?)',
-            [now(), $type, $ok ? $name : null, $ok ? filesize($file) : null, $ok ? 'Success' : 'Failed', $ok ? 1 : 0, $msg . ($filesMsg ? ' · ' . $filesMsg : ''), uid()]);
+        q('INSERT INTO backup_history(at, type, file, size, status, verified, message, user_id, checksum) VALUES (?,?,?,?,?,?,?,?,?)',
+            [now(), $type, $ok ? $name : null, $ok ? filesize($file) : null, $ok ? 'Success' : 'Failed', $ok ? 1 : 0, $msg . ($filesMsg ? ' · ' . $filesMsg : ''), uid(), $ok ? hash_file('sha256', $file) : null]);
         audit($ok ? 'Backup created' : 'Backup FAILED', 'Backup', 'backup', $name, null, $ok ? 'verified' : $msg);
         $copyMsg = $ok ? self::copyOut($name) : '';
         if ($ok) self::prune();
@@ -143,8 +143,11 @@ final class Backup
     public static function prune(): void
     {
         $keep = max(5, setting_int('backup_keep'));
-        $rows = rows("SELECT id, file FROM backup_history WHERE status = 'Success' AND file IS NOT NULL AND type <> 'Pre-restore' ORDER BY id DESC");
-        foreach (array_slice($rows, $keep) as $r) {
+        $weeklyKeep = max(1, setting_int('backup_weekly_keep') ?: 8);
+        $rows = array_merge(
+            array_slice(rows("SELECT id, file FROM backup_history WHERE status = 'Success' AND file IS NOT NULL AND type NOT IN ('Pre-restore', 'Weekly') ORDER BY id DESC"), $keep),
+            array_slice(rows("SELECT id, file FROM backup_history WHERE status = 'Success' AND file IS NOT NULL AND type = 'Weekly' ORDER BY id DESC"), $weeklyKeep));
+        foreach ($rows as $r) {
             $f = self::dir() . '/' . $r['file'];
             if (is_file($f)) @unlink($f);
             $t = preg_replace('/\.(sqlite|dump)$/', '', $f) . '_files.tar';
@@ -157,9 +160,96 @@ final class Backup
     public static function autoIfDue(): void
     {
         $h = setting_int('backup_auto_hours');
-        if ($h <= 0) return;
-        $last = val("SELECT MAX(at) FROM backup_history WHERE status = 'Success'");
-        if (!$last || strtotime($last) < time() - $h * 3600) self::create('Scheduled');
+        if ($h > 0) {
+            $last = val("SELECT MAX(at) FROM backup_history WHERE status = 'Success'");
+            if (!$last || strtotime($last) < time() - $h * 3600) self::create('Scheduled');
+        }
+        if (setting('backup_weekly') !== '0') {   // one backup a week is kept for much longer than the daily ones
+            $w = val("SELECT MAX(at) FROM backup_history WHERE status = 'Success' AND type = 'Weekly'");
+            if (!$w || strtotime($w) < time() - 7 * 86400) self::create('Weekly');
+        }
+    }
+
+    /** Re-check a stored backup: the file is still there, still matches the fingerprint taken when it was made, and is still readable. */
+    public static function verifyStored(int $historyId): array
+    {
+        $h = row("SELECT * FROM backup_history WHERE id = ? AND status = 'Success' AND file IS NOT NULL", [$historyId]);
+        if (!$h) return [false, 'That backup is not available.'];
+        $f = self::dir() . '/' . $h['file'];
+        if (!is_file($f)) return [false, 'The backup file is missing from the backup folder.'];
+        if (!empty($h['checksum']) && !hash_equals($h['checksum'], hash_file('sha256', $f))) return [false, 'The file has CHANGED since it was made (its fingerprint no longer matches). Do not restore from it.'];
+        [$ok, $msg] = self::verify($f);
+        return [$ok, $ok ? 'The backup is intact' . (!empty($h['checksum']) ? ' and matches its fingerprint.' : ' (it was made before fingerprints were kept).') : $msg];
+    }
+
+    /** Prove a backup can be restored without touching the live database: open a copy and read the key tables. SQLite only; PostgreSQL backups are checked by listing them. */
+    public static function testRestore(int $historyId): array
+    {
+        [$ok, $msg] = self::verifyStored($historyId);
+        if (!$ok) return [false, $msg, []];
+        $h = row('SELECT * FROM backup_history WHERE id = ?', [$historyId]);
+        if (db_is_pg()) return [true, 'The backup lists correctly with pg_restore. A full trial restore needs a spare database: do it on a test server as part of the recovery drill.', []];
+        $tmp = sys_get_temp_dir() . '/bono_restore_test_' . bin2hex(random_bytes(4)) . '.sqlite';
+        try {
+            if (!copy(self::dir() . '/' . $h['file'], $tmp)) return [false, 'The backup could not be copied for the test.', []];
+            $pdo = new PDO('sqlite:' . $tmp);
+            $ic = (string)$pdo->query('PRAGMA integrity_check')->fetchColumn();
+            if ($ic !== 'ok') return [false, 'The restored copy failed its integrity check: ' . $ic, []];
+            $counts = [];
+            foreach (['users', 'clients', 'loans', 'payments', 'loan_ledger', 'audit_logs'] as $t) $counts[$t] = (int)$pdo->query("SELECT COUNT(*) FROM $t")->fetchColumn();
+            $pdo = null;
+            return [true, 'A trial restore of this backup opened cleanly and its integrity check passed.', $counts];
+        } catch (Throwable $e) { return [false, 'The trial restore failed: ' . $e->getMessage(), []];
+        } finally { if (is_file($tmp)) @unlink($tmp); }
+    }
+
+    private const SECRET_COLUMNS = ['password_hash', 'mfa_secret', 'mfa_recovery', 'recovery_codes', 'token', 'token_hash', 'api_key'];
+    private const SECRET_SETTINGS = ['sms_api_key', 'smtp_pass', 'backup_key'];
+
+    /** Every table as a CSV file in one .tar archive, for data portability. Passwords, MFA secrets and keys are left out. Returns the path of the temporary archive. */
+    public static function exportData(): string
+    {
+        $dir = sys_get_temp_dir() . '/bono_export_' . bin2hex(random_bytes(4));
+        mkdir($dir, 0700, true);
+        $tables = db_is_pg() ? array_column(rows("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY 1"), 'name')
+                             : array_column(rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"), 'name');
+        $files = [];
+        foreach ($tables as $t) {
+            if (in_array($t, ['app_sessions', 'password_resets', 'schema_migrations'], true) || !preg_match('/^[a-z0-9_]+$/', $t)) continue;
+            $st = db()->query("SELECT * FROM $t");
+            $fp = fopen($dir . '/' . $t . '.csv', 'w');
+            $head = null; $skip = [];
+            while ($r = $st->fetch(PDO::FETCH_ASSOC)) {
+                if ($head === null) { $head = array_values(array_diff(array_keys($r), self::SECRET_COLUMNS)); fputcsv($fp, $head); }
+                if ($t === 'settings' && in_array($r['key'] ?? '', self::SECRET_SETTINGS, true)) $r['value'] = '';
+                fputcsv($fp, array_map(fn($c) => $r[$c], $head));
+            }
+            if ($head === null) { $cols = []; for ($i = 0; $i < $st->columnCount(); $i++) $cols[] = $st->getColumnMeta($i)['name'] ?? ''; fputcsv($fp, array_values(array_diff($cols, self::SECRET_COLUMNS))); }
+            fclose($fp);
+            $files[] = $t . '.csv';
+        }
+        file_put_contents($dir . '/README.txt', "Data export of " . business_name() . " taken " . now() . ".\nOne CSV file per table. Passwords, MFA secrets and API keys are not included.\nThis is for portability and review; use a database backup to restore the system.\n");
+        $tar = sys_get_temp_dir() . '/bono_data_export_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.tar';
+        $ph = new PharData($tar);
+        $ph->buildFromDirectory($dir);
+        foreach (glob($dir . '/*') ?: [] as $f) @unlink($f);
+        @rmdir($dir);
+        return $tar;
+    }
+
+    /** The facts a recovery plan rests on. */
+    public static function recoveryStatus(): array
+    {
+        $last = self::lastSuccess();
+        return [
+            'last' => $last, 'age_hours' => self::ageHours(),
+            'last_weekly' => val("SELECT MAX(at) FROM backup_history WHERE status = 'Success' AND type = 'Weekly'"),
+            'last_verified' => val("SELECT MAX(at) FROM audit_logs WHERE action = 'Backup verified'"),
+            'last_tested' => val("SELECT MAX(at) FROM audit_logs WHERE action = 'Backup restore tested'"),
+            'separate_copy' => trim((string)setting('backup_copy_dir')) !== '',
+            'copy_dir' => trim((string)setting('backup_copy_dir')),
+            'count' => (int)val("SELECT COUNT(*) FROM backup_history WHERE status = 'Success'"),
+        ];
     }
 
     public static function lastSuccess(): ?array

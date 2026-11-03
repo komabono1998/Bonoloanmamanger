@@ -1,0 +1,21 @@
+-- Speed: indexes for the lookups staff do all day (a client's payments, a branch's pending items, the audit trail by person or module, instalments by date).
+CREATE INDEX IF NOT EXISTS ix_payments_client ON payments(client_id);
+CREATE INDEX IF NOT EXISTS ix_payments_bd ON payments(business_date);
+CREATE INDEX IF NOT EXISTS ix_cashmov_account ON cash_movements(account_id, business_date);
+CREATE INDEX IF NOT EXISTS ix_cashmov_ref ON cash_movements(ref_type, ref_id);
+CREATE INDEX IF NOT EXISTS ix_expenses_branch_status ON expenses(branch_id, status);
+CREATE INDEX IF NOT EXISTS ix_disb_loan ON disbursements(loan_id);
+CREATE INDEX IF NOT EXISTS ix_disb_branch_bd ON disbursements(branch_id, business_date);
+CREATE INDEX IF NOT EXISTS ix_sched_loan ON repayment_schedules(loan_id, version, due_date);
+CREATE INDEX IF NOT EXISTS ix_sched_due ON repayment_schedules(due_date);
+CREATE INDEX IF NOT EXISTS ix_audit_user ON audit_logs(user_id);
+CREATE INDEX IF NOT EXISTS ix_audit_module_at ON audit_logs(module, at);
+CREATE INDEX IF NOT EXISTS ix_audit_branch_at ON audit_logs(branch_id, at);
+CREATE INDEX IF NOT EXISTS ix_ledger_bd ON loan_ledger(business_date);
+CREATE INDEX IF NOT EXISTS ix_penalties_loan ON penalties(loan_id);
+CREATE INDEX IF NOT EXISTS ix_gl_src ON gl_journals(src_key);
+CREATE INDEX IF NOT EXISTS ix_loans_branch_status ON loans(branch_id, status);
+CREATE INDEX IF NOT EXISTS ix_loans_officer ON loans(officer_id);
+CREATE INDEX IF NOT EXISTS ix_login_user ON login_events(user_id, id);
+CREATE INDEX IF NOT EXISTS ix_login_ip ON login_events(ip, at);
+CREATE INDEX IF NOT EXISTS ix_sms_client ON sms_outbox(client_id);

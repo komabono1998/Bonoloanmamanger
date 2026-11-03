@@ -511,6 +511,26 @@ step('a Branch Manager cannot open the move-a-client form', !str_contains($bmc->
 $loc = $W['flo' . $sfx];
 foreach (['database', 'activity', 'branchperf'] as $pg) { $loc->get($loc->url($pg)); step("a Loan Officer is refused the $pg page", $loc->code === 403, 'status ' . $loc->code); }
 
+// ================================================================= backup, recovery and usability on screen
+echo "\n== Backup and recovery\n";
+$admin->get($admin->url('backup'));
+step('the backup page shows the recovery plan and the data export', str_contains($admin->body, 'Recovery plan') && str_contains($admin->body, 'Download full data export'), info($admin));
+$admin->submit('a=create');
+step('the administrator makes a backup', flashOk($admin, 'Backup created'), info($admin));
+$admin->get($admin->url('backup'));
+$admin->submitWhere('a=verify', []);
+step('a stored backup can be verified again', flashOk($admin, 'intact'), info($admin));
+$admin->get($admin->url('backup'));
+$admin->submitWhere('a=testrestore', []);
+step('a trial restore proves the backup can be read, without touching live data', flashOk($admin, 'trial restore'), info($admin));
+$exp = $admin->get($admin->url('backup', ['a' => 'export']));
+step('the full data export downloads as an archive', $admin->code === 200 && strlen($exp) > 2000 && !str_contains($exp, '<!doctype html>'), 'status ' . $admin->code);
+$lob = $W['flo' . $sfx];
+$lob->get($lob->url('backup', ['a' => 'export']));
+step('a Loan Officer cannot export all data', $lob->code === 403, 'status ' . $lob->code);
+$admin->get($admin->url('audit', ['from' => '2000-01-01']));
+step('long tables are rendered for paging in the browser', str_contains($admin->body, 'datatable') && str_contains(file_get_contents(__DIR__ . '/../assets/app.js'), 'pg-size'), info($admin));
+
 echo "\n== Summary\n";
 echo "Passed: $pass   Failed: $fail\n";
 if ($failures) echo "Failures:\n - " . implode("\n - ", $failures) . "\n";
