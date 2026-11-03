@@ -10,14 +10,27 @@ if ($enabled) post_action(function () {
     $slug = Tenancy::create(clean(post('name')), strtolower(post('slug')) ?: Tenancy::slugFromName(post('name')), clean(post('full_name')), strtolower(post('username')), clean(post('email')), $pw,
         clean(post('branch_name')) ?: 'Head Office', post('branch_code') ?: 'HQ',
         array_map('clean', array_intersect_key($_POST, array_flip(['business_address', 'business_city', 'business_phone', 'business_email', 'registration_no', 'tax_id', 'interest_rate_pct', 'processing_fee_pct']))));
-    flash('ok', 'Your organisation is ready. Sign in with the organisation code "' . $slug . '" and the administrator account you just created.');
-    return [null, url('login', ['org' => $slug])];
+    $email = clean(post('email'));
+    if ($email !== '' && mail_configured()) {   // a copy of the code in their inbox, in case the screen is closed
+        try { send_mail($email, 'Your organisation code for ' . clean(post('name')), mail_template('Your organisation is ready', '<p>Your sign-in code is <b style="font-size:1.3em">' . e($slug) . '</b>.</p><p>Staff type this code on the sign-in page, then their own username and password.</p>', 'Sign in', app_url('login', ['org' => $slug]))); } catch (Throwable $e) { error_log('Org code mail: ' . $e->getMessage()); }
+    }
+    return [null, url('register', ['created' => $slug])];
 });
+$created = $enabled ? Tenancy::find(strtolower(trim((string)get('created')))) : null;
 ?>
 <div class="card wide">
   <img class="sys-logo" src="<?= e(asset('bono-logo.png')) ?>" alt="Bono Loan Management System">
   <h1 style="text-align:center">Set up a new organisation</h1>
-  <?php if (!$enabled): ?>
+  <?php if ($created): ?>
+    <div class="notice info" style="text-align:center">Your organisation <b><?= e($created['name']) ?></b> is ready.</div>
+    <div class="org-code-card">
+      <small>Your organisation code</small>
+      <div class="org-code" id="org-code"><?= e($created['slug']) ?></div>
+      <button type="button" class="btn" data-copy="<?= e($created['slug']) ?>"><?= icon('clipboard', 15) ?> Copy code</button>
+    </div>
+    <p class="muted" style="text-align:center">Write this code down. Everyone in <b><?= e($created['name']) ?></b> types it on the sign-in page, then their own username and password. You can see it again any time under <b>My account &amp; security</b> and <b>Settings &rarr; Institution profile</b>, and on the sign-in page under "Show organisation codes".</p>
+    <p style="text-align:center"><a class="btn primary" href="<?= e(url('login', ['org' => $created['slug']])) ?>">Continue to sign in</a></p>
+  <?php elseif (!$enabled): ?>
     <div class="notice">Self-service registration is switched off on this installation. Ask the platform administrator to create your organisation.</div>
     <p style="text-align:center"><a class="btn" href="<?= e(url('login')) ?>">Back to sign in</a></p>
   <?php else: ?>
@@ -34,7 +47,7 @@ if ($enabled) post_action(function () {
     <h3 class="full">Administrator account</h3>
     <?php field('full_name', 'Your full name', ['required' => true, 'span' => 2]); field('email', 'Your email (for password reset)', ['type' => 'email']); ?>
     <?php field('username', 'Username', ['required' => true, 'help' => 'Letters, numbers, dot, dash or underscore.', 'attrs' => 'autocomplete="username"']); ?>
-    <?php field('password', 'Password', ['type' => 'password', 'required' => true, 'help' => 'At least ' . max(8, setting_int('password_min_length')) . ' characters with letters and numbers.', 'attrs' => 'autocomplete="new-password"']); field('password2', 'Repeat password', ['type' => 'password', 'required' => true, 'attrs' => 'autocomplete="new-password"']); ?>
+    <?php field('password', 'Password', ['type' => 'password', 'required' => true, 'help' => 'At least ' . max(8, setting_int('password_min_length')) . ' characters' . (setting('password_complexity') !== '0' ? ', with upper and lower case, a number and a symbol.' : ' with letters and numbers.'), 'attrs' => 'autocomplete="new-password"']); field('password2', 'Repeat password', ['type' => 'password', 'required' => true, 'attrs' => 'autocomplete="new-password"']); ?>
     <?php field('agree', 'I am authorised to set up this organisation and accept responsibility for its users and data.', ['type' => 'checkbox', 'span' => 4]); ?>
     <div class="form-actions"><?php submit_btn('Create organisation', 'primary') ?> <a class="btn" href="<?= e(url('login')) ?>">Back to sign in</a></div>
   <?php form_close() ?>

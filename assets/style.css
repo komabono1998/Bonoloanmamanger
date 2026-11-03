@@ -645,3 +645,8 @@ a.ov-tile:hover { text-decoration: none; transform: translateY(-1px); box-shadow
 .org-list { display: grid; gap: .35rem; margin: 0 0 .9rem; } .org-list[hidden] { display: none; }
 .org-list button { display: flex; justify-content: space-between; align-items: center; gap: .6rem; text-align: left; background: var(--bg); border: 1px solid var(--line); color: var(--ink); border-radius: 8px; padding: .5rem .7rem; font: inherit; cursor: pointer; }
 .org-list button:hover { border-color: var(--brand); } .org-list code { color: var(--muted); font-size: .8rem; }
+
+/* organisation code card (after creating an organisation) */
+.org-code-card { text-align: center; border: 2px dashed var(--brand); border-radius: var(--radius); padding: 1rem; margin: 1rem 0; background: var(--card); color: var(--ink); }
+.org-code-card small { text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 650; }
+.org-code { color: var(--brand); font-size: clamp(1.4rem, 7vw, 2.2rem); font-weight: 800; letter-spacing: .04em; margin: .3rem 0 .7rem; word-break: break-all; user-select: all; }
