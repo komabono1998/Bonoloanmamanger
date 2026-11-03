@@ -16,6 +16,28 @@ if ($id === '') {
         echo '<div class="card"><p>No reports have been assigned to your profile yet. Ask your administrator to give you access to the reports you need.</p></div>';
         return;
     }
+    if (get('view') !== 'catalogue') {
+        $sc = ReportCatalog::STANDARD;
+        $avail = fn(array $items) => array_values(array_filter($items, fn($it) => isset($mine[$it[1]])));
+        $first = ''; foreach ($sc as $k => [$nm, $its]) if ($avail($its)) { $first = $k; break; }
+        echo '<p>' . btn('Detailed catalogue (' . $total . ' reports in 12 categories)', url('reports', ['view' => 'catalogue']), 'sm') . ' <span class="muted">Every report supports date, branch, loan-officer and loan-product filters where they apply, and downloads as PDF, Excel, CSV, Word or JSON, or prints.</span></p>';
+        echo '<div class="rep-layout"><aside class="rep-rail"><div class="gsearch rep-search">' . icon('search', 18) . '<input type="search" placeholder="Find a report…" data-report-search aria-label="Search reports"></div><div class="rep-rail-h">Report categories</div>';
+        echo '<button type="button" class="rail-b" data-cat-filter=""><span class="rl">∗</span><span class="rn">All reports</span><span class="count">' . array_sum(array_map(fn($c) => count($avail($c[1])), $sc)) . '</span></button>';
+        foreach ($sc as $k => [$nm, $its]) if ($n = count($avail($its))) echo '<button type="button" class="rail-b' . ($k === $first ? ' on' : '') . '" data-cat-filter="' . $k . '"><span class="rl">' . $k . '</span><span class="rn">' . e($nm) . '</span><span class="count">' . $n . '</span></button>';
+        echo '</aside><div class="rep-main">';
+        foreach ($sc as $k => [$nm, $its]) {
+            $items = $avail($its);
+            if (!$items) continue;
+            echo '<section class="card rep-cat" id="cat-' . $k . '" data-report-cat data-cat="' . $k . '"' . ($k === $first ? '' : ' hidden') . '><div class="card-h"><h2><span class="rep-letter">' . $k . '</span> ' . e($nm) . '</h2><span class="muted">' . count($items) . ' report(s)</span></div><div class="rep-list">';
+            foreach ($items as [$name, $rid]) {
+                $r = $mine[$rid];
+                echo '<a class="rep-item" data-report-item data-text="' . e(strtolower($name . ' ' . $rid . ' ' . $r['title'] . ' ' . $r['info'])) . '"' . ($k === $first ? '' : ' hidden') . ' href="' . e(url('reports', ['r' => $rid])) . '"><span class="rep-id">' . e($rid) . '</span><span class="rep-body"><b>' . e($name) . '</b><small>' . e($r['title'] === $name ? $r['info'] : $r['title'] . ' · ' . $r['info']) . '</small></span><span class="rep-go">' . icon('chevron', 16) . '</span></a>';
+            }
+            echo '</div></section>';
+        }
+        echo '<p class="muted" data-report-none hidden>No report matches your search.</p></div></div>';
+        return;
+    }
     $cats = ReportCatalog::byCategory();
     $first = ''; foreach (ReportCatalog::CATEGORIES as $k => $_) { if (array_filter($cats[$k] ?? [], fn($r) => isset($mine[$r['id']]))) { $first = $k; break; } }
     echo '<div class="rep-layout"><aside class="rep-rail"><div class="gsearch rep-search">' . icon('search', 18) . '<input type="search" placeholder="Find a report…" data-report-search aria-label="Search reports"></div>';
@@ -103,6 +125,7 @@ if ((str_contains($uses, 'c') || $app['cashier']) && !ReportEngines::ownCashierO
 if (str_contains($uses, 'm') || $app['method']) echo $selHtml('method', 'Payment channel', array_combine(Payments::METHODS, Payments::METHODS), $p['method']);
 if (str_contains($uses, 'k') || $app['client']) echo $selHtml('client', 'Client', client_select_options(), $p['client'] ?: '');
 if (str_contains($uses, 'l') || $app['loan']) echo '<div class="fld"><label>Loan number</label><input type="text" name="loan" value="' . e($p['loan']) . '" placeholder="e.g. BLM-2026-000001"></div>';
+if ($app['product']) echo $selHtml('product', 'Loan product', [-1 => 'General lending policy'] + array_column(Products::all(false), 'name', 'id'), $p['product'] ?: '', 'All products');
 if (str_contains($uses, 'v')) echo $selHtml('view', 'Statement', Gl::VIEWS, $p['view'] ?: 'tb', 'Trial balance');
 if ($app['status']) echo $selHtml('status', 'Status', array_combine($app['status'], $app['status']), $p['status']);
 if (str_contains($uses, 'd')) echo '<div class="fld"><label>Days</label><input type="number" min="0" name="days" value="' . e($p['days'] ?: '') . '" placeholder="threshold"></div>';
@@ -112,7 +135,7 @@ echo '</div></div></div><div class="qf-actions"><button class="btn primary" type
 echo '<script>document.querySelectorAll(".qf").forEach(function(f){f.querySelectorAll("[data-scope]").forEach(function(b){b.addEventListener("click",function(){var s=b.getAttribute("data-scope");f.querySelectorAll("[data-scope]").forEach(function(x){x.classList.toggle("on",x===b)});f.querySelectorAll("[data-scope-box]").forEach(function(box){var on=box.getAttribute("data-scope-box")===s;box.hidden=!on;if(!on){var sel=box.querySelector("select");if(sel)sel.value=""}})})})})</script>';
 
 // ---- what is applied
-$labels = ['Period' => ['from', 'to', 'preset'], 'Branch' => ['branch'], 'Loan officer' => ['officer'], 'Cashier' => ['cashier'], 'Channel' => ['method'], 'Client' => ['client'], 'Loan' => ['loan'], 'Days' => ['days'], 'Status' => ['status'], 'Statement' => ['view'], 'Loan type' => ['type'], 'Amount from' => ['min'], 'Amount to' => ['max'], 'Text' => ['q']];
+$labels = ['Loan product' => ['product'], 'Period' => ['from', 'to', 'preset'], 'Branch' => ['branch'], 'Loan officer' => ['officer'], 'Cashier' => ['cashier'], 'Channel' => ['method'], 'Client' => ['client'], 'Loan' => ['loan'], 'Days' => ['days'], 'Status' => ['status'], 'Statement' => ['view'], 'Loan type' => ['type'], 'Amount from' => ['min'], 'Amount to' => ['max'], 'Text' => ['q']];
 $chips = '';
 $dflt = ReportRun::params([]);
 foreach (ReportRun::filterText($def, $p) as $lab => $val) {

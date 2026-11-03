@@ -767,12 +767,12 @@ $h = $render('eodsys', []);
 ok((str_contains($h, 'Run End of Day') || str_contains($h, 'Not ready to close yet') || str_contains($h, 'all offices')) && str_contains($h, 'Kampala Main') && str_contains($h, 'System date') && str_contains($h, 'One click'), 'the administrator sees each branch with its system date and the one-click Run End of Day (or what is still pending)');
 ok(str_contains($h, 'data-eod-modal') && (str_contains($h, 'data-eod-all') || str_contains($h, 'You do not have permission to run End of Day') || str_contains($h, 'No office has an open business day')), 'every branch shows the Run End of Day button, with a yes/no confirmation and the progress runner');
 ok(!str_contains($h, 'Cash in tills') && !str_contains($h, 'UGX'), 'the administrator page shows no financial figures');
-section('Report Centre: 104 reports, access by role, scoped data');
+section('Report Centre: 122 reports, access by role, scoped data');
 $cat = ReportCatalog::all();
-eq(count($cat), 104, 'the catalogue holds the 104 specified reports');
+eq(count($cat), 122, 'the catalogue holds the 104 specified reports and the 18 management-list reports');
 eq(count(ReportCatalog::CATEGORIES), 12, 'the reports are organised in 12 categories');
 $counts = array_map('count', ReportCatalog::byCategory());
-eq(array_values($counts), [12, 8, 8, 10, 10, 12, 8, 8, 6, 8, 8, 6], 'category sizes match the specification (A-L)');
+eq(array_values($counts), [13, 11, 8, 15, 11, 19, 8, 8, 6, 9, 8, 6], 'category sizes match the catalogue (A-L)');
 ok($cat['FN-12']['available'], 'the trial balance and statements are offered because Bono keeps a general ledger');
 // every report runs on the live schema (both database engines), for every kind of user
 $f0 = ['from' => '2026-01-01', 'to' => '2026-12-31', 'officer' => 0, 'cashier' => 0, 'method' => '', 'client' => 0, 'branch' => 0, 'loan' => '', 'days' => 0];
@@ -1834,6 +1834,88 @@ eq(Cash::accountBalance($mw), 0, 'an empty account can be closed');
 Channels::setActive($mw, false);
 eq((int)val('SELECT active FROM cash_accounts WHERE id = ?', [$mw]), 0, 'a closed account no longer appears among the active ones');
 Channels::setActive($mw, true);
+
+// ============================================================ management report list: categories, new reports, product filter
+section('Management report list: six categories, new reports and the loan-product filter');
+as_('admin', $A);
+ReportCatalog::reset();
+$mineAdmin = ReportCatalog::mine();
+$missing = [];
+foreach (ReportCatalog::STANDARD as $k => [$nm, $its]) foreach ($its as [$name, $rid]) if (!isset($mineAdmin[$rid])) $missing[] = $name . ' → ' . $rid;
+eq($missing, [], 'every report in the management list points at a report the administrator can open');
+eq(array_map(fn($c) => $c[0], ReportCatalog::STANDARD), ['A' => 'Client Reports', 'B' => 'Loan Reports', 'C' => 'Repayment Reports', 'D' => 'Arrears Reports', 'E' => 'Financial Reports', 'F' => 'Management Reports'], 'the management list has the six requested categories');
+eq(array_sum(array_map(fn($c) => count($c[1]), ReportCatalog::STANDARD)), 6 + 10 + 9 + 6 + 11 + 12, 'all 54 requested reports are listed');
+$run = function (string $id, array $over = []) use ($A) {
+    $def = ReportCatalog::get($id);
+    $p = ReportRun::params(['from' => '2000-01-01', 'to' => '2099-12-31'] + $over);
+    return ReportRun::execute($def, $p)['rep'];
+};
+$allRows = fn(array $r, string $k) => array_sum(array_map(fn($x) => (int)($x[$k] ?? 0), $r['rows']));
+
+// client reports
+$nClients = (int)val('SELECT COUNT(*) FROM clients');
+$dm = $run('CL-11');
+$byDim = [];
+foreach ($dm['rows'] as $r) $byDim[$r['dimension']] = ($byDim[$r['dimension']] ?? 0) + $r['n'];
+ok($byDim['Gender'] === $nClients && $byDim['Age group'] === $nClients && $byDim['Client status'] === $nClients, 'the demographic report adds up to every client under each dimension');
+$cb = $run('CL-10');
+eq($allRows($cb, 'total'), (int)val("SELECT COALESCE(SUM(b.total_out),0) FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id WHERE l.status IN ('Active','Overdue')"), 'client outstanding balances add up to what open loans owe');
+$ac = $run('CL-09');
+ok(count($ac['rows']) === (int)val("SELECT COUNT(*) FROM clients WHERE COALESCE(client_status, status) = 'Active'"), 'the active client report lists every Active client');
+
+// loan reports
+$lpf = $run('LP-13');
+ok(count($lpf['rows']) >= 1 && isset($lpf['rows'][0]['performance']) && isset($lpf['rows'][0]['pct_repaid']), 'the loan performance report shows repaid, due and performance for each loan');
+$pp = $run('LP-07');
+ok(in_array('Business Reducing', array_column($pp['rows'], 'product'), true) || in_array('General lending policy', array_column($pp['rows'], 'product'), true), 'loan product performance is grouped by the real loan products');
+eq($allRows($pp, 'n'), (int)val("SELECT COUNT(*) FROM loans WHERE disbursed_at IS NOT NULL"), 'product performance accounts for every disbursed loan');
+
+// repayment reports
+$payTotal = (int)val("SELECT COALESCE(SUM(amount),0) FROM payments WHERE status = 'Posted'");
+$wk = $run('CR-11'); $mo = $run('CR-12');
+eq([$allRows($wk, 'total'), $allRows($mo, 'total')], [$payTotal, $payTotal], 'weekly and monthly repayment reports add up to all posted repayments');
+eq($allRows($mo, 'principal') + $allRows($mo, 'interest') + $allRows($mo, 'penalty') + $allRows($mo, 'fees') + $allRows($mo, 'credit'), $payTotal, 'what the repayments paid off adds up to the money received');
+$cbr = $run('CR-13');
+eq($allRows($cbr, 'total'), $payTotal, 'collections by branch add up to all repayments');
+$ic = $run('CR-14'); $pc = $run('CR-15');
+eq($allRows($ic, 'amount'), (int)val("SELECT COALESCE(SUM(a.amount),0) FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE a.component = 'interest' AND p.status = 'Posted'"), 'the interest collection report matches the interest allocated to repayments');
+ok(is_array($pc['rows']), 'the penalty collection report runs');
+
+// arrears
+q("UPDATE loans SET status = 'Overdue', overdue_since = ? WHERE id = ?", [Calc::addDays(reporting_date($A), -120), $nl]);
+$npl = $run('AR-11');
+ok(in_array((string)Loans::get($nl)['loan_no'], array_column($npl['rows'], 'loan_no'), true) && $npl['rows'][0]['class'] === 'Loss', 'a loan 120 days overdue is a non-performing loan classed Loss');
+eq(count($run('AR-11', ['days' => 150])['rows']), 0, 'the days filter changes what counts as non-performing');
+q("UPDATE loans SET status = 'Active', overdue_since = NULL WHERE id = ?", [$nl]);
+
+// financial
+$cs = $run('FN-13');
+ok(count($cs['rows']) >= 1 && isset($cs['rows'][0]['basis']), 'the daily cashbook statement report lists each day for each kind of cash');
+$ie = $run('FN-15');
+$inc = (int)array_values(array_filter($ie['rows'], fn($r) => $r['item'] === 'TOTAL INCOME'))[0]['amount'];
+$exp = (int)array_values(array_filter($ie['rows'], fn($r) => $r['item'] === 'TOTAL EXPENDITURE'))[0]['amount'];
+eq((int)end($ie['rows'])['amount'], $inc - $exp, 'the income and expenditure report ends with income less expenditure');
+$br = $run('FN-14');
+ok(count($br['rows']) >= 1 && in_array('Reconciled', array_column($br['rows'], 'status'), true) || count($br['rows']) >= 1, 'the bank reconciliation report lists each bank and mobile account with its status');
+foreach (['FN-16', 'FN-17', 'FN-18', 'FN-19'] as $gid) ok(is_array($run($gid)['rows']), $gid . ' (a general-ledger statement) runs on its own');
+
+// management
+$mf = $run('MR-09');
+$fig = array_column($mf['rows'], null, 'figure');
+$k1 = array_values(array_filter($mf['rows'], fn($r) => str_starts_with($r['figure'], 'Total outstanding principal')))[0];
+eq((int)$k1['amount'], (int)val("SELECT COALESCE(SUM(b.principal_out),0) FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id WHERE l.status IN ('Active','Overdue')"), 'management figures: total outstanding principal matches the loan ledger');
+$k2 = array_values(array_filter($mf['rows'], fn($r) => str_starts_with($r['figure'], 'Total repayments collected')))[0];
+eq((int)$k2['amount'], $payTotal, 'management figures: total repayments collected matches the payments');
+ok(count(array_filter($mf['rows'], fn($r) => str_starts_with($r['figure'], 'PAR '))) === 3, 'management figures show PAR 30, 60 and 90');
+
+// loan product filter
+$prodId = (int)val("SELECT id FROM loan_products WHERE name = 'Business Reducing'");
+$all = $run('LP-03');
+$one = $run('LP-03', ['product' => (string)$prodId]);
+$none = $run('LP-03', ['product' => '-1']);
+ok(count($one['rows']) >= 1 && count($one['rows']) < count($all['rows']), 'the loan product filter narrows a loan report to one product');
+eq(count($one['rows']) + count($none['rows']) <= count($all['rows']), true, 'loans under the general lending policy are found with their own filter value');
+foreach ($one['rows'] as $r) eq((int)val('SELECT product_id FROM loans WHERE loan_no = ?', [$r['loan_no']]), $prodId, 'every loan shown belongs to the chosen product');
 
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";

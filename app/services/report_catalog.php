@@ -22,6 +22,29 @@ final class ReportCatalog
     ];
 
     /**
+     * The management reporting list: six categories, each report named the way management asks for it and pointing at the catalogue report
+     * that produces it. [category letter => [name, [[requested name, report id, note]...]]]
+     */
+    public const STANDARD = [
+        'A' => ['Client Reports', [
+            ['Client registration report', 'CL-02'], ['Active client report', 'CL-09'], ['Inactive client report', 'CL-05'], ['Client loan history', 'CL-03'], ['Client outstanding balances', 'CL-10'], ['Client demographic report', 'CL-11']]],
+        'B' => ['Loan Reports', [
+            ['Loan application report', 'LA-01'], ['Approved loans report', 'LA-03'], ['Rejected loans report', 'LA-04'], ['Disbursed loans report', 'LP-03'], ['Active loan portfolio', 'LP-02'], ['Fully repaid loans', 'LP-06'], ['Loan maturity report', 'LP-05'],
+            ['Loan performance report', 'LP-13'], ['Loan product performance', 'LP-07'], ['Loan officer performance', 'BP-03']]],
+        'C' => ['Repayment Reports', [
+            ['Daily repayment report', 'CR-01'], ['Weekly repayment report', 'CR-11'], ['Monthly repayment report', 'CR-12'], ['Repayment collection by officer', 'CR-02'], ['Repayment collection by branch', 'CR-13'], ['Partial repayment report', 'CR-08'],
+            ['Missed repayment report', 'CR-05'], ['Interest collection report', 'CR-14'], ['Penalty collection report', 'CR-15']]],
+        'D' => ['Arrears Reports', [
+            ['Overdue loan report', 'AR-01'], ['Arrears ageing report', 'AR-02'], ['Portfolio at Risk (PAR)', 'MR-02'], ['Non-performing loans', 'AR-11'], ['Recovery performance', 'AR-07'], ['Loan default report', 'AR-03']]],
+        'E' => ['Financial Reports', [
+            ['Daily cashbook', 'FN-13'], ['Cash reconciliation report', 'EOD-03'], ['Bank reconciliation report', 'FN-14'], ['Income and expenditure report', 'FN-15'], ['Trial Balance', 'FN-16'], ['Profit and Loss Statement', 'FN-17'],
+            ['Balance Sheet', 'FN-18'], ['General Ledger', 'FN-19'], ['Disbursement report', 'LP-03'], ['Interest income report', 'FN-05'], ['Expense report', 'FN-03']]],
+        'F' => ['Management Reports', [
+            ['Total loan portfolio', 'MR-09'], ['Total outstanding principal', 'MR-09'], ['Total interest earned', 'MR-09'], ['Total interest collected', 'MR-09'], ['Total loans disbursed', 'MR-09'], ['Total repayments collected', 'MR-09'],
+            ['Total active borrowers', 'MR-09'], ['Total overdue borrowers', 'MR-09'], ['PAR 30, PAR 60 and PAR 90', 'MR-09'], ['Loan officer performance', 'BP-03'], ['Branch performance', 'BP-01'], ['Monthly portfolio growth', 'MR-05']]],
+    ];
+
+    /**
      * id => [title, key information, engine, filters, calculation basis note].
      * Filters: f = period, b = branch, o = loan officer, c = cashier, m = payment channel, k = client, l = loan number, s = status, d = days.
      */
@@ -34,11 +57,12 @@ final class ReportCatalog
             'LP-04' => ['Outstanding Principal Report', 'Remaining principal by loan, client and branch', 'principal_outstanding', 'ob', ''],
             'LP-05' => ['Loan Maturity Report', 'Loans approaching maturity or due for closure', 'loan_maturity', 'fb', 'Loans whose due date falls inside the period (open loans only).'],
             'LP-06' => ['Closed Loans Report', 'Fully repaid loans, closure dates and final balances', 'closed_loans', 'fob', ''],
-            'LP-07' => ['Loan Product Performance', 'Loan volumes and performance by product', 'product_performance', 'b', 'Bono has one configurable loan product; products are therefore shown by repayment frequency.'],
+            'LP-07' => ['Loan Product Performance', 'Applications, approvals, disbursements, outstanding balances and arrears by loan product', 'product_performance', 'fb', 'Products are those set up under Loan Products; loans taken without a product are shown as General lending policy.'],
             'LP-08' => ['Loan Balance Reconciliation', 'Loan subledger balances against the relevant financial control accounts, if configured', 'loan_balance_recon', 'b', 'Each loan balance is recomputed from disbursements, charges and posted payments and compared with the ledger. No general-ledger control account is configured.'],
             'LP-09' => ['Loan Renewal Report', 'Repeat applications and renewals', 'loan_renewals', 'fb', 'A renewal is a new loan for a client who had an earlier loan.'],
             'LP-10' => ['Disbursement Pipeline', 'Approved loans awaiting disbursement', 'disbursement_pipeline', 'ob', ''],
             'LP-11' => ['Loan Tenure Analysis', 'Portfolio distribution by repayment term', 'tenure_analysis', 'b', ''],
+            'LP-13' => ['Loan Performance Report', 'Each loan released in the period: repaid against what was due, days overdue and performance', 'loan_performance', 'fob', ''],
             'LP-12' => ['Portfolio Movement Report', 'Opening portfolio, additions, repayments, adjustments and closing portfolio', 'portfolio_movement', 'fb', 'Principal only: opening + disbursed − principal repaid ± adjustments = closing.'],
             'CL-01' => ['Complete Client Register', 'Client number, name, contact and registration date', 'client_register', 'b', ''],
             'CL-02' => ['New Clients Report', 'Clients registered within the selected period', 'new_clients', 'fb', ''],
@@ -47,6 +71,9 @@ final class ReportCatalog
             'CL-05' => ['Inactive Clients Report', 'Clients without recent activity', 'inactive_clients', 'bd', 'No loan application, disbursement or payment in the last N days (default 180).'],
             'CL-06' => ['Multiple Loan Exposure', 'Clients with multiple active accounts', 'multi_exposure', 'b', ''],
             'CL-07' => ['Incomplete Client Profiles', 'Missing required information or documents', 'incomplete_profiles', 'b', 'Required: national ID, date of birth, address, income, photograph.'],
+            'CL-09' => ['Active Clients Report', 'Clients whose status is Active, with open loans and what they owe', 'active_clients', 'b', ''],
+            'CL-10' => ['Client Outstanding Balances', 'What each client owes on open loans: principal, interest, penalties and fees', 'client_balances', 'b', ''],
+            'CL-11' => ['Client Demographic Report', 'Clients by gender, age group, marital status, category, employment, residence, district and status', 'client_demographics', 'b', ''],
             'CL-08' => ['Client Statement', 'Client-specific transactions and outstanding obligations', 'client_statement', 'fk', 'Choose a client. Chronological ledger entries with a running balance.'],
             'LA-01' => ['Applications Register', 'All applications and their current status', 'loan_applications', 'fob', ''],
             'LA-02' => ['Pending Applications', 'Applications awaiting review or decision', 'pending_applications', 'ob', ''],
@@ -65,6 +92,11 @@ final class ReportCatalog
             'CR-07' => ['Payment Channel Report', 'Cash, mobile money, bank and other configured channels', 'collection_by_method', 'fb', ''],
             'CR-08' => ['Partial Payments Report', 'Accounts with incomplete installment payments', 'partial_payments', 'fb', ''],
             'CR-09' => ['Reversed Payments Report', 'Reversals, reasons, approvers and linked transactions', 'reversed_payments', 'fb', ''],
+            'CR-11' => ['Weekly Repayment Report', 'Repayments by week: channel and what they paid off', 'repayments_weekly', 'fob', ''],
+            'CR-12' => ['Monthly Repayment Report', 'Repayments by month: channel and what they paid off', 'repayments_monthly', 'fob', ''],
+            'CR-13' => ['Repayment Collection by Branch', 'Collections of each branch against the instalments that fell due', 'collection_by_branch', 'fb', ''],
+            'CR-14' => ['Interest Collection Report', 'Interest actually received through repayments, payment by payment', 'interest_collection', 'fob', ''],
+            'CR-15' => ['Penalty Collection Report', 'Penalties actually received through repayments, payment by payment', 'penalty_collection', 'fob', ''],
             'CR-10' => ['Loan Repayment History', 'Chronological payment history per loan', 'repayment_history', 'l', 'Enter the loan number.'],
             'AR-01' => ['Overdue Loans Register', 'Overdue accounts and amounts', 'overdue_loans', 'ob', ''],
             'AR-02' => ['Arrears Aging Report', 'Overdue balances grouped by days past due', 'arrears_aging', 'b', 'Basis: TOTAL outstanding balance of loans past maturity, grouped by days since the loan became overdue. This is not the same as overdue instalment amounts.'],
@@ -75,6 +107,7 @@ final class ReportCatalog
             'AR-07' => ['Recovery Performance', 'Recoveries against overdue balances', 'recovery_performance', 'fb', 'Payments received in the period on loans that are overdue or were overdue.'],
             'AR-08' => ['Restructured Loans', 'Restructuring approvals and revised terms', 'restructured_loans', 'fb', 'Lists recorded restructuring adjustments. Restructuring is not enabled by default.'],
             'AR-09' => ['Write-off Register', 'Approved write-offs and amounts', 'write_offs', 'fb', 'Lists recorded write-off adjustments. Write-off is not enabled by default.'],
+            'AR-11' => ['Non-Performing Loans', 'Loans more than 90 days past due (or the days you choose) with risk class and recovery officer', 'non_performing', 'obd', ''],
             'AR-10' => ['High-Risk Accounts', 'Accounts meeting configurable risk indicators', 'high_risk_accounts', 'ob', 'Indicators: overdue more than 30 days, a broken promise to pay, or more than one overdue loan for the client.'],
             'FN-01' => ['Cashbook', 'Opening balance, receipts, payments and closing balance', 'cashbook', 'fb', 'Physical cash movements only (mobile money and bank are separate channels).'],
             'FN-02' => ['Income Report', 'Recorded interest income, fees and other configured income', 'income_report', 'fb', 'CASH BASIS: interest, fees and penalties actually received in the period.'],
@@ -87,6 +120,13 @@ final class ReportCatalog
             'FN-09' => ['Cashier Transaction Summary', 'Financial transactions by cashier', 'cashier_summary', 'fcb', ''],
             'FN-10' => ['Payment Channel Reconciliation', 'Recorded payments compared with available external settlement records', 'channel_recon', 'fb', 'Internal reconciliation of payments to cash/channel movements. External settlement statements are not imported.'],
             'FN-11' => ['Financial Control Summary', 'Configured financial control balances and exceptions', 'control_summary', 'b', ''],
+            'FN-13' => ['Daily Cashbook Statement', 'Opening balance, receipts, payments, expected closing balance and counted cash for tills, safes, banks and wallets', 'cashbook_statement', 'fb', ''],
+            'FN-14' => ['Bank and Mobile-Money Reconciliation', 'Each account against its latest statement: differences, unresolved lines and sign-off', 'bank_recon_report', 'b', ''],
+            'FN-15' => ['Income and Expenditure Report', 'Income received against expenditure paid, with the surplus or deficit', 'income_expenditure', 'fb', ''],
+            'FN-16' => ['Trial Balance', 'General ledger accounts with debit and credit balances', 'gl_tb', 'fb', ''],
+            'FN-17' => ['Profit and Loss Statement', 'Income and expenses from the general ledger', 'gl_pl', 'fb', ''],
+            'FN-18' => ['Balance Sheet', 'Assets, liabilities and equity from the general ledger', 'gl_bs', 'fb', ''],
+            'FN-19' => ['General Ledger', 'Every account with its journal lines and running balance', 'gl_gl', 'fb', ''],
             'FN-12' => ['Trial Balance / Financial Statements', 'Trial balance, income statement, balance sheet, general ledger and journal register', 'gl_statements', 'fbv', 'Built from the General Ledger. Interest, fees and penalties are income when received (cash basis); amounts still owed are held as receivables against unearned income.'],
             'EOD-01' => ['Daily Operations Summary', 'Applications, disbursements, collections and expenses', 'daily_ops_summary', 'fb', ''],
             'EOD-02' => ['Cashier Closing Report', 'Opening float, cash receipts, payments and counted cash', 'cashier_closing', 'fcb', ''],
@@ -117,6 +157,7 @@ final class ReportCatalog
             'MR-05' => ['Loan Book Growth', 'Portfolio changes across reporting periods', 'loan_book_growth', 'fb', ''],
             'MR-06' => ['Arrears Trend', 'Movement in overdue balances and account counts', 'arrears_trend', 'fb', 'Month-end reconstruction from the dates loans became overdue; balances shown are current balances of those loans.'],
             'MR-07' => ['Loan Approval Trend', 'Application volumes and decisions over time', 'approval_trend', 'fb', ''],
+            'MR-09' => ['Management Key Figures', 'Total portfolio, outstanding principal, interest earned and collected, loans disbursed, repayments, borrowers, PAR 30, 60 and 90, monthly growth', 'management_figures', 'fb', ''],
             'MR-08' => ['Branch Risk Ranking', 'Comparable risk indicators across branches', 'branch_risk_ranking', '', 'Ranked by PAR30 (highest risk first).'],
             'AU-01' => ['Audit Trail Report', 'Who performed which action, when and on which record', 'audit_trail', 'fb', 'Limited to the audit scope the user has been given.'],
             'AU-02' => ['User Access Report', 'Active users, assigned roles and branch access', 'user_access', '', ''],

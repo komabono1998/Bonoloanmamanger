@@ -6,6 +6,8 @@
  */
 final class ReportEngines
 {
+    use ReportEnginesMore;
+
     private static function R(array $cols, array $rows, array $totals = [], string $note = ''): array
     {
         return ['cols' => $cols, 'rows' => $rows, 'totals' => $totals, 'note' => $note];
@@ -70,11 +72,7 @@ final class ReportEngines
 
     private static function product_performance(array $f): array
     {
-        $x = self::x($f);
-        return self::R(['frequency' => 'Repayment frequency (product)', 'n' => ['Loans', 'num'], 'principal' => ['Principal disbursed', 'money'], 'principal_out' => ['Principal outstanding', 'money'], 'overdue_n' => ['Overdue loans', 'num'], 'par' => ['Overdue share', 'pct']],
-            array_map(fn($r) => $r + ['par' => $r['n'] ? round($r['overdue_n'] / $r['n'] * 100, 1) . '%' : '0%'],
-                rows("SELECT l.frequency, COUNT(*) AS n, COALESCE(SUM(l.approved_principal),0) AS principal, COALESCE(SUM(b.principal_out),0) AS principal_out, SUM(CASE WHEN l.status = 'Overdue' THEN 1 ELSE 0 END) AS overdue_n
-                      FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id WHERE l.disbursed_at IS NOT NULL AND {$x['LB']} GROUP BY l.frequency ORDER BY l.frequency")), ['n', 'principal', 'principal_out', 'overdue_n']);
+        return self::product_performance_real($f);
     }
 
     private static function loan_balance_recon(array $f): array
@@ -769,7 +767,7 @@ final class ReportEngines
     {
         $x = self::x($f);
         $rs = rows("SELECT br.name AS segment, 'Branch' AS dim, COUNT(*) AS n, COALESCE(SUM(b.principal_out),0) AS pr FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id JOIN branches br ON br.id = l.branch_id WHERE l.status IN ('Active','Overdue') AND {$x['LB']} GROUP BY br.name
-                    UNION ALL SELECT l.frequency, 'Product (frequency)', COUNT(*), COALESCE(SUM(b.principal_out),0) FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id WHERE l.status IN ('Active','Overdue') AND {$x['LB']} GROUP BY l.frequency
+                    UNION ALL SELECT COALESCE(pr.name, 'General lending policy'), 'Loan product', COUNT(*), COALESCE(SUM(b.principal_out),0) FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id LEFT JOIN loan_products pr ON pr.id = l.product_id WHERE l.status IN ('Active','Overdue') AND {$x['LB']} GROUP BY COALESCE(pr.name, 'General lending policy')
                     UNION ALL SELECT COALESCE(c.occupation, 'Not recorded'), 'Borrower segment (occupation)', COUNT(*), COALESCE(SUM(b.principal_out),0) FROM loans l JOIN clients c ON c.id = l.client_id JOIN v_loan_balances b ON b.loan_id = l.id WHERE l.status IN ('Active','Overdue') AND {$x['LB']} GROUP BY COALESCE(c.occupation, 'Not recorded')");
         $tot = (int)val("SELECT COALESCE(SUM(b.principal_out),0) FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id WHERE l.status IN ('Active','Overdue') AND {$x['LB']}");
         foreach ($rs as &$r) $r['share'] = $tot > 0 ? round($r['pr'] / $tot * 100, 1) . '%' : '0%';
