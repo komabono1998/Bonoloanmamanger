@@ -149,7 +149,7 @@ tabs($tabs, $tab);
 if ($tab === 'overview') {
     $assess = Loans::latestAssessment($id);
     echo '<div class="grid g2"><div class="card"><h2>Application</h2>';
-    desc_list(['Loan number' => e($loan['loan_no']), 'Application date' => e(fmt_date($loan['application_date'])), 'Officer' => e($loan['officer_name']), 'Purpose' => e($loan['purpose']),
+    desc_list(['Loan number' => e($loan['loan_no']), 'Loan product' => e($loan['product_id'] ? (string)val('SELECT name FROM loan_products WHERE id = ?', [$loan['product_id']]) : 'General lending policy'), 'Application date' => e(fmt_date($loan['application_date'])), 'Officer' => e($loan['officer_name']), 'Purpose' => e($loan['purpose']),
         'Period' => e($loan['period_months'] . ' month(s), ' . $loan['frequency']), 'Requested disbursement' => e(fmt_date($loan['requested_disb_date'])),
         'Monthly income' => ugx($loan['monthly_income']), 'Monthly expenses' => ugx($loan['monthly_expenses']), 'Existing debt' => ugx($loan['existing_debt']),
         'Security offered' => e($loan['security_offered']), 'Existing loans' => e($loan['existing_loans_info']), 'Officer comments' => e($loan['officer_comments'])], 2);

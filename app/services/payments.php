@@ -98,6 +98,7 @@ final class Payments
             audit('Payment recorded', 'Payments', 'payment', $pid, ugx($b['total']), ugx($b['total'] - ($amount - $excess)), $remarks, $rno);
             Loans::autoClose($loanId, $rno);
             Loans::refreshStatuses($loanId);
+            Sms::loanEvent('payment', $loanId, ['paid' => number_format($amount)]);
             return $pid;
         });
     }

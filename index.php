@@ -58,6 +58,9 @@ $ROUTES = [
     'clientlookup'  => ['clientlookup', null, null, null],
     'geo'           => ['geo', null, null, null],
     'locations'     => ['locations', 'settings.manage', 'Administration', 'Uganda Locations'],
+    'products'      => ['products', 'settings.manage', 'Administration', 'Loan Products'],
+    'sms'           => ['sms', 'settings.manage', 'Administration', 'SMS Notifications'],
+    'bankrecon'     => ['bankrecon', 'till.reconcile|gl.view', 'Cash', 'Bank & Mobile Reconciliation'],
     'file'          => ['file', null, null, null],
     'export'        => ['export', null, null, null],
 ];

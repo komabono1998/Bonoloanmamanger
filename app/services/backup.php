@@ -102,8 +102,26 @@ final class Backup
         q('INSERT INTO backup_history(at, type, file, size, status, verified, message, user_id) VALUES (?,?,?,?,?,?,?,?)',
             [now(), $type, $ok ? $name : null, $ok ? filesize($file) : null, $ok ? 'Success' : 'Failed', $ok ? 1 : 0, $msg . ($filesMsg ? ' · ' . $filesMsg : ''), uid()]);
         audit($ok ? 'Backup created' : 'Backup FAILED', 'Backup', 'backup', $name, null, $ok ? 'verified' : $msg);
+        $copyMsg = $ok ? self::copyOut($name) : '';
         if ($ok) self::prune();
-        return ['ok' => $ok, 'message' => $msg, 'file' => $ok ? $name : null];
+        return ['ok' => $ok, 'message' => $msg . ($copyMsg ? ' · ' . $copyMsg : ''), 'file' => $ok ? $name : null];
+    }
+
+    /** Copy a verified backup (and its documents archive) to the second location, when one is configured. Returns a short status text. */
+    private static function copyOut(string $name): string
+    {
+        $dir = trim((string)setting('backup_copy_dir'));
+        if ($dir === '') return '';
+        try {
+            if (!is_dir($dir) && !@mkdir($dir, 0775, true)) return 'second copy NOT made: the folder ' . $dir . ' cannot be created';
+            if (!is_writable($dir)) return 'second copy NOT made: the folder ' . $dir . ' is not writable';
+            $n = 0;
+            foreach ([$name, preg_replace('/\.(sqlite|dump)$/', '', $name) . '_files.tar'] as $f) {
+                $src = self::dir() . '/' . $f;
+                if (is_file($src) && @copy($src, rtrim($dir, '/\\') . '/' . $f)) $n++;
+            }
+            return $n ? 'copied to the second location' : 'second copy NOT made';
+        } catch (Throwable $e) { return 'second copy failed: ' . $e->getMessage(); }
     }
 
     /** Archive private uploads next to the database backup (local storage driver). Returns a short status text. */

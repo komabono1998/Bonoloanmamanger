@@ -25,7 +25,7 @@ $GROUPS = [
         'staff_prefix' => ['Staff ID letter(s)', 'text', 'Staff IDs look like CODE-S-0001.'], 'guarantor_prefix' => ['Guarantor prefix', 'text'], 'security_prefix' => ['Security prefix', 'text'],
     ]],
     'lending' => ['Lending terms', 'settings.policy', [
-        'interest_rate_pct' => ['Interest rate (% per month)', 'text', 'Applies to loans approved from now on; approved loans keep their own rate.'], 'interest_method' => ['Interest calculation', 'select', ['flat' => 'Flat (principal × rate × months)']],
+        'interest_rate_pct' => ['Interest rate (% per month)', 'text', 'Applies to loans approved from now on; approved loans keep their own rate.'], 'interest_method' => ['Interest calculation', 'select', ['flat' => 'Flat (principal × rate × months)', 'reducing' => 'Reducing balance (interest on the balance still owed, equal instalments)']],
         'loan_period_months' => ['Standard loan period (months)', 'number'], 'processing_fee_pct' => ['Processing fee (% of approved principal)', 'text'], 'application_fee' => ['Application fee (UGX)', 'money'],
         'inspection_fee_min' => ['Inspection fee minimum (UGX)', 'money'], 'inspection_fee_max' => ['Inspection fee maximum (UGX)', 'money'], 'inspection_fee_default' => ['Default inspection fee (UGX)', 'money'],
         'fees_deducted' => ['Fees are deducted from principal at disbursement', 'checkbox', 'Untick if fees are normally paid separately by the client.'],
@@ -73,6 +73,7 @@ $GROUPS = [
         'mfa_required_roles' => ['Roles that must use multi-factor authentication', 'roles', 'System Administrator is always included.'],
         'backup_dir' => ['Backup folder', 'text', 'Relative to the app folder, or an absolute path on a separate volume. (BACKUP_DIR in the environment overrides this.)'],
         'backup_auto_hours' => ['Automatic backup if the last one is older than (hours, 0 = off)', 'number'], 'backup_keep' => ['Backups to keep', 'number'],
+        'backup_copy_dir' => ['Also copy every backup to this folder', 'text', 'A USB disk, network drive or cloud-synced folder (an absolute path). Every verified backup is copied there at once, so a copy exists away from the server.'],
         'restore_requires_authorization' => ['A restore needs COO authorization first', 'checkbox', 'Recommended ON (controlled recovery).'],
         'admin_manages_policy' => ['Administrator may also configure interest rates, fees, penalties and approval limits', 'checkbox', 'ON: the administrator configures everything here. OFF: once a COO exists, only the COO can change financial policy (strict separation of duties).'],
         'rto_hours' => ['Recovery time objective (hours) — set by the institution', 'number'], 'rpo_hours' => ['Recovery point objective (hours of acceptable data loss)', 'number'],

@@ -60,7 +60,13 @@ final class Loans
         must($months >= 1 && $months <= 60, 'Loan period must be between 1 and 60 months.');
         $freq = $in['frequency'] ?? setting('repayment_frequency');
         must(in_array($freq, ['daily', 'weekly', 'monthly'], true), 'Invalid repayment frequency.');
+        $product = Products::get((int)($in['product_id'] ?? 0));
+        if ($product) {
+            must((int)$product['active'] === 1 || ($id && (int)val('SELECT product_id FROM loans WHERE id = ?', [$id]) === (int)$product['id']), 'This loan product is no longer available.');
+            Products::check($product, $amount, $months);
+        }
         $data = [
+            'product_id' => $product ? (int)$product['id'] : null,
             'client_id' => $clientId,
             'application_date' => must_date($in['application_date'] ?? reporting_date((int)$client['branch_id']), 'Application date'),
             'purpose' => clean($in['purpose'] ?? ''),
@@ -85,7 +91,7 @@ final class Loans
                     [$data['client_id'], $data['amount_requested'], $data['application_date'], $id]);
                 must(!$dup, 'A matching application for this client, amount and date already exists.');
                 $data['updated_at'] = now();
-                foreach (['client_id', 'amount_requested', 'period_months', 'frequency', 'purpose', 'monthly_income', 'monthly_expenses', 'existing_debt'] as $mk) {
+                foreach (['client_id', 'product_id', 'amount_requested', 'period_months', 'frequency', 'purpose', 'monthly_income', 'monthly_expenses', 'existing_debt'] as $mk) {
                     if ((string)$l[$mk] !== (string)$data[$mk]) { $data['app_version'] = (int)$l['app_version'] + 1; break; }
                 }
                 update('loans', $data, 'id = :id', ['id' => $id]);
@@ -183,15 +189,17 @@ final class Loans
     public static function defaultTerms(array $loan): array
     {
         $assess = self::latestAssessment((int)$loan['id']);
+        $pr = Products::get((int)($loan['product_id'] ?? 0));   // a loan created under a product starts from that product's terms
         return [
             'approved_principal' => $assess && $assess['recommended_amount'] > 0 ? (int)$assess['recommended_amount'] : (int)$loan['amount_requested'],
-            'rate_bp' => pct_to_bp(setting('interest_rate_pct')),
-            'processing_bp' => pct_to_bp(setting('processing_fee_pct')),
-            'application_fee' => setting_int('application_fee'),
-            'inspection_fee' => setting_int('inspection_fee_default'),
+            'rate_bp' => $pr ? (int)$pr['rate_bp'] : pct_to_bp(setting('interest_rate_pct')),
+            'processing_bp' => $pr ? (int)$pr['processing_fee_bp'] : pct_to_bp(setting('processing_fee_pct')),
+            'application_fee' => $pr ? (int)$pr['application_fee'] : setting_int('application_fee'),
+            'inspection_fee' => $pr ? (int)$pr['inspection_fee'] : setting_int('inspection_fee_default'),
             'other_fees' => 0,
             'fees_deducted' => setting('fees_deducted') === '1',
             'months' => (int)$loan['period_months'],
+            'method' => $pr ? $pr['interest_method'] : setting('interest_method'),
         ];
     }
 
@@ -227,7 +235,8 @@ final class Loans
             || $procBp !== $def['processing_bp'] || $appFee !== $def['application_fee'];
         must(!$changed || $reason !== '' || $isAdjust, 'A reason is required when the approved amount or standard terms differ from the recommendation/defaults.');
         must(!$isAdjust || $reason !== '', 'A reason is required to adjust approved terms.');
-        $t = Calc::terms($principal, $rateBp, $months, $procBp, $appFee, $inspFee, $other, $deducted);
+        $method = $def['method'];
+        $t = Calc::terms($principal, $rateBp, $months, $procBp, $appFee, $inspFee, $other, $deducted, $method, $l['frequency']);
         $br = (int)$l['branch_id'];
         Approvals::assert('loan', $principal, $br, 'loan');          // escalation: above the Branch Manager limit only the COO may approve
         $bd = reporting_date($br);
@@ -235,11 +244,11 @@ final class Loans
             'enabled' => setting('penalty_enabled') === '1', 'rate_bp' => pct_to_bp(setting('penalty_rate_pct')), 'basis' => setting('penalty_basis'),
             'compound' => setting('penalty_compound') === '1', 'cap_bp' => pct_to_bp(setting('penalty_cap_pct')), 'grace_days' => setting_int('penalty_grace_days'),
         ];
-        tx(function () use ($id, $l, $t, $bd, $penalty, $in, $comments, $reason, $assess, $isAdjust, $months, $deducted, $procBp) {
+        tx(function () use ($id, $l, $t, $bd, $penalty, $in, $comments, $reason, $assess, $isAdjust, $months, $deducted, $procBp, $method) {
             $expiry = Calc::addWorkingDays($bd, setting_int('offer_validity_days'), fn($d) => is_working_day($d, (int)$l['branch_id']));
             update('loans', [
                 'approved_version' => (int)$l['app_version'], 'relied_on' => Workflow::reliedOn($l), 'return_stage' => null,
-                'approved_principal' => $t['principal'], 'rate_bp' => $t['rate_bp'], 'interest_method' => setting('interest_method'),
+                'approved_principal' => $t['principal'], 'rate_bp' => $t['rate_bp'], 'interest_method' => $method,
                 'interest_amount' => $t['interest'], 'processing_fee_bp' => $procBp, 'processing_fee' => $t['processing_fee'],
                 'application_fee' => $t['application_fee'], 'inspection_fee' => $t['inspection_fee'], 'other_fees' => $t['other_fees'],
                 'other_fees_note' => trim($in['other_fees_note'] ?? '') ?: null, 'fees_deducted' => $deducted ? 1 : 0,
@@ -258,6 +267,7 @@ final class Loans
             audit($isAdjust ? 'Approved loan terms adjusted' : 'Loan approved', 'Loans', 'loan', $id, $isAdjust ? ugx($l['approved_principal']) : null,
                 ugx($t['principal']) . ' @' . bp_to_pct($t['rate_bp']) . '%', $reason ?: $comments);
             self::createProjection($id);   // the repayment schedule is created automatically with the approval
+            Sms::loanEvent('approved', $id);
         });
     }
 
@@ -401,13 +411,13 @@ final class Loans
             ]);
             // contractual amounts become receivable
             self::ledger($id, 'disbursement', 'principal', (int)$l['approved_principal'], 'disbursement', $did, 'Loan principal disbursed', $bd);
-            self::ledger($id, 'interest', 'interest', (int)$l['interest_amount'], 'disbursement', $did, 'Contractual interest (' . bp_to_pct((int)$l['rate_bp']) . '% flat)', $bd);
+            self::ledger($id, 'interest', 'interest', (int)$l['interest_amount'], 'disbursement', $did, 'Contractual interest (' . bp_to_pct((int)$l['rate_bp']) . '% ' . ($l['interest_method'] === 'reducing' ? 'reducing balance' : 'flat') . ')', $bd);
             if (!$ded && (int)$l['total_fees'] > 0) self::ledger($id, 'fee', 'fee', (int)$l['total_fees'], 'disbursement', $did, 'Fees payable separately', $bd);
             // cash / bank movement of the NET amount actually released
             Cash::record(['session' => $session['id'] ?? null, 'direction' => -1, 'amount' => $net, 'category' => 'disbursement', 'method' => $method,
                 'ref_type' => 'disbursement', 'ref_id' => $did, 'reference' => $ref ?: $l['loan_no'], 'description' => 'Loan disbursement ' . $l['loan_no'], 'bd' => $bd, 'branch' => $br]);
             // repayment schedule
-            foreach (Calc::schedule((int)$l['approved_principal'], (int)$l['interest_amount'], $bd, $due, $l['frequency'], setting('freq_mode')) as $s) {
+            foreach (Calc::schedule((int)$l['approved_principal'], (int)$l['interest_amount'], $bd, $due, $l['frequency'], setting('freq_mode'), $l['interest_method'], (int)$l['rate_bp'], (int)$l['period_months']) as $s) {
                 insert('repayment_schedules', ['loan_id' => $id, 'version' => 1, 'installment_no' => $s['no'], 'due_date' => $s['due_date'],
                     'principal_due' => $s['principal'], 'interest_due' => $s['interest'], 'total_due' => $s['total'], 'status' => 'Current', 'created_at' => now()]);
             }
@@ -415,6 +425,7 @@ final class Loans
             Workflow::log($id, 'Pre-disbursement checks', 'all checks passed', 'Disbursement ' . $did);
             self::setStatus($id, 'Active', 'Loan disbursed');
             audit('Loan disbursed', 'Disbursements', 'loan', $id, null, ['net' => $net, 'principal' => $l['approved_principal'], 'method' => $method, 'disbursement' => $did]);
+            Sms::loanEvent('disbursed', $id);
             return $did;
         });
     }
@@ -427,7 +438,7 @@ final class Loans
         $today = reporting_date((int)$loan['branch_id']);
         $disb = $basis ?: (!empty($loan['requested_disb_date']) && $loan['requested_disb_date'] >= $today ? $loan['requested_disb_date'] : $today);
         $due = self::maturityDate($loan, $disb);
-        return ['basis' => $disb, 'due' => $due, 'rows' => Calc::schedule((int)$loan['approved_principal'], (int)$loan['interest_amount'], $disb, $due, $loan['frequency'], setting('freq_mode'))];
+        return ['basis' => $disb, 'due' => $due, 'rows' => Calc::schedule((int)$loan['approved_principal'], (int)$loan['interest_amount'], $disb, $due, $loan['frequency'], setting('freq_mode'), $loan['interest_method'], (int)$loan['rate_bp'], (int)$loan['period_months'])];
     }
 
     /** Create (or re-create after an adjustment) the repayment schedule that goes with the approved offer. */

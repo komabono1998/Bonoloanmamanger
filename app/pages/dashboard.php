@@ -1,5 +1,6 @@
 <?php
 $title = 'Dashboard';
+register_shutdown_function(function () { try { Backup::autoIfDue(); } catch (Throwable $e) { error_log((string)$e); } });   // the daily backup does not wait for someone to sign in
 $business = can_any('client.view|loan.view|payment.view|portfolio.view');
 
 // ------------------------------------------------------------------ System Administrator: technical dashboard only

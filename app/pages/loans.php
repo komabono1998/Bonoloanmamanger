@@ -45,6 +45,8 @@ if ($a === 'new' || $a === 'edit') {
         }
         echo '<input type="hidden" name="client_id" value="' . (int)$cid . '"></div>';
     }
+    $pOpts = Products::options();
+    if ($pOpts) field('product_id', 'Loan product', ['type' => 'select', 'options' => $pOpts, 'blank' => 'General lending policy', 'value' => $v('product_id'), 'span' => 2, 'help' => 'The product sets the interest method, rate, fees and the allowed amount and period.']);
     field('application_date', 'Application date', ['type' => 'date', 'value' => $v('application_date', reporting_date()), 'required' => true]);
     field('requested_disb_date', 'Requested disbursement date', ['type' => 'date', 'value' => $v('requested_disb_date')]);
     field('amount_requested', 'Amount requested (UGX)', ['type' => 'money', 'value' => $v('amount_requested'), 'required' => true]);

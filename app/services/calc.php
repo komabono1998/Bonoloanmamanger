@@ -23,14 +23,16 @@ final class Calc
      *               inspection_fee:int,other_fees:int,total_fees:int,fees_deducted:bool,net_disbursement:int,total_contractual:int}
      */
     public static function terms(int $principal, int $rateBp, int $months, int $processingBp, int $applicationFee,
-                                 int $inspectionFee, int $otherFees = 0, bool $feesDeducted = true): array
+                                 int $inspectionFee, int $otherFees = 0, bool $feesDeducted = true, string $method = 'flat', string $frequency = 'monthly'): array
     {
         if ($principal <= 0) throw new AppError('Loan amount must be greater than zero.');
         if ($months < 1) throw new AppError('Loan period must be at least one month.');
         if ($rateBp < 0 || $processingBp < 0 || $applicationFee < 0 || $inspectionFee < 0 || $otherFees < 0) {
             throw new AppError('Rates and fees cannot be negative.');
         }
-        $interest = self::pct($principal, $rateBp) * $months;
+        $interest = $method === 'reducing'
+            ? array_sum(array_column(self::reducing($principal, $rateBp, $months, $frequency), 'interest'))
+            : self::pct($principal, $rateBp) * $months;
         $processing = self::pct($principal, $processingBp);
         $totalFees = $processing + $applicationFee + $inspectionFee + $otherFees;
         $net = $feesDeducted ? $principal - $totalFees : $principal;
@@ -89,6 +91,36 @@ final class Calc
         return $date;
     }
 
+    // ---------------------------------------------------------------- reducing balance
+    /** Number of equal instalments a term of $months months has for the repayment frequency. */
+    public static function periods(int $months, string $frequency): int
+    {
+        return max(1, $frequency === 'weekly' ? (int)round($months * 52 / 12) : ($frequency === 'daily' ? $months * 30 : $months));
+    }
+
+    /**
+     * Reducing-balance (declining balance) instalments: equal payments, interest charged on the balance still owed.
+     * The rate is per month; weekly and daily instalments use rate x 12 / 52 and rate x 12 / 365 per period.
+     * The last instalment clears whatever balance is left, so the principal always adds up exactly.
+     *
+     * @return list<array{no:int,principal:int,interest:int,total:int}>
+     */
+    public static function reducing(int $principal, int $rateBp, int $months, string $frequency = 'monthly'): array
+    {
+        $n = self::periods($months, $frequency);
+        $i = $rateBp / 10000 * ($frequency === 'weekly' ? 12 / 52 : ($frequency === 'daily' ? 12 / 365 : 1));
+        $pay = $i > 0 ? $principal * $i / (1 - pow(1 + $i, -$n)) : $principal / $n;
+        $pay = (int)round($pay);
+        $bal = $principal; $out = [];
+        for ($k = 1; $k <= $n; $k++) {
+            $int = (int)round($bal * $i);
+            $p = $k === $n ? $bal : min($bal, max(0, $pay - $int));
+            $out[] = ['no' => $k, 'principal' => $p, 'interest' => $int, 'total' => $p + $int];
+            $bal -= $p;
+        }
+        return $out;
+    }
+
     // ---------------------------------------------------------------- schedule
     /**
      * Build repayment instalments. Monthly (or collection-method mode) => a single instalment on the due date.
@@ -97,8 +129,18 @@ final class Calc
      * @return list<array{no:int,due_date:string,principal:int,interest:int,total:int}>
      */
     public static function schedule(int $principal, int $interest, string $disbDate, string $dueDate,
-                                    string $frequency = 'monthly', string $mode = 'collection_method'): array
+                                    string $frequency = 'monthly', string $mode = 'collection_method', string $method = 'flat', int $rateBp = 0, int $months = 1): array
     {
+        if ($method === 'reducing') {   // instalments on the frequency; the last one falls on the maturity date
+            $rows = self::reducing($principal, $rateBp, $months, $frequency);
+            $n = count($rows);
+            foreach ($rows as $k => &$r) {
+                $r['due_date'] = $k === $n - 1 ? $dueDate : ($frequency === 'weekly' ? self::addDays($disbDate, 7 * ($k + 1)) : ($frequency === 'daily' ? self::addDays($disbDate, $k + 1) : self::addMonths($disbDate, $k + 1)));
+                $r = ['no' => $r['no'], 'due_date' => $r['due_date'], 'principal' => $r['principal'], 'interest' => $r['interest'], 'total' => $r['total']];
+            }
+            unset($r);
+            return $rows;
+        }
         $n = 1;
         $dates = [$dueDate];
         if ($mode === 'installments' && $frequency !== 'monthly') {
