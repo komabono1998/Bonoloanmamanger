@@ -92,7 +92,7 @@ final class Recovery
     {
         $asOf = reporting_date();
         $rows = rows("SELECT l.id, l.client_id, l.branch_id, l.recovery_officer_id, " . sql_daydiff('?', 'COALESCE(l.overdue_since, ?)') . " AS days, b.principal_out, b.interest_out, b.penalty_out, b.total_out
-                      FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id WHERE l.status IN ('Active','Overdue') AND " . branch_scope('l.branch_id', $only), [$asOf, $asOf]);
+                      FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id WHERE l.status IN ('Active','Overdue') AND " . branch_scope('l.branch_id', $only) . loan_scope('l'), [$asOf, $asOf]);
         $portfolio = array_sum(array_map(fn($r) => (int)$r['principal_out'], $rows));
         $out = [];
         foreach (self::BUCKETS as $k => [$lo, $hi]) {

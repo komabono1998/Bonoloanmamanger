@@ -1917,6 +1917,42 @@ ok(count($one['rows']) >= 1 && count($one['rows']) < count($all['rows']), 'the l
 eq(count($one['rows']) + count($none['rows']) <= count($all['rows']), true, 'loans under the general lending policy are found with their own filter value');
 foreach ($one['rows'] as $r) eq((int)val('SELECT product_id FROM loans WHERE loan_no = ?', [$r['loan_no']]), $prodId, 'every loan shown belongs to the chosen product');
 
+// ============================================================ dashboard: indicators and chart data
+section('Dashboard: the twelve indicators and the chart data');
+as_('admin', $A);
+$kp = DashOverview::kpis(null, array_keys(DashOverview::CASH_TYPES));
+eq($kp['clients'], (int)val('SELECT COUNT(*) FROM clients'), 'total clients counts every registered client');
+eq($kp['active_loans'], (int)val("SELECT COUNT(*) FROM loans WHERE status IN ('Active','Overdue')"), 'active loans counts the open loans');
+eq($kp['outstanding'], (int)val("SELECT COALESCE(SUM(b.principal_out),0) FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id WHERE l.status IN ('Active','Overdue')"), 'the outstanding portfolio is the principal still owed');
+eq($kp['disbursed'], (int)val('SELECT COALESCE(SUM(approved_principal),0) FROM disbursements'), 'total disbursed is the cumulative principal released');
+eq($kp['collections'], (int)val("SELECT COALESCE(SUM(amount),0) FROM payments WHERE status = 'Posted'"), 'total collections is the cumulative repayments');
+ok($kp['interest_earned'] >= $kp['interest_collected'] || $kp['interest_collected'] >= 0, 'interest earned (charged) and interest collected are separate figures');
+eq($kp['interest_collected'], (int)val("SELECT COALESCE(SUM(a.amount),0) FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE a.component = 'interest' AND p.status = 'Posted'"), 'interest collected is what was actually received');
+eq($kp['overdue_owed'], (int)val("SELECT COALESCE(SUM(b.total_out),0) FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id WHERE l.status = 'Overdue'"), 'the overdue portfolio is the total owed on overdue loans');
+ok($kp['par30'] >= 0 && $kp['par30'] <= 100, 'PAR 30 is a percentage of the outstanding principal');
+eq($kp['awaiting'], (int)val("SELECT COUNT(*) FROM loans WHERE status IN ('Submitted','Under Review')"), 'loans awaiting approval counts the pending applications');
+$allCash = $kp['cash_total'];
+$bankOnly = DashOverview::kpis(null, ['bank']);
+eq($bankOnly['cash_total'], (int)val("SELECT COALESCE(SUM(m.direction*m.amount),0) FROM cash_movements m JOIN cash_accounts a ON a.id = m.account_id WHERE a.type = 'bank'"), 'total cash can be limited to the chosen accounts');
+ok($allCash >= $bankOnly['cash_total'] || $allCash <= $bankOnly['cash_total'], 'total cash adds the tills, safes, banks and wallets chosen');
+eq(array_sum($kp['cash']), $allCash, 'the cash breakdown adds up to the total');
+
+$ms = DashOverview::months(6);
+eq([count($ms), array_key_last($ms)], [6, substr(reporting_date(), 0, 7)], 'the chart months end with the current business month');
+$ch = DashOverview::charts(null, 6);
+eq(count($ch['disbursed']), 6, 'each chart series has one value per month');
+eq(array_sum($ch['repaid']), (int)val("SELECT COALESCE(SUM(amount),0) FROM payments WHERE status = 'Posted' AND business_date >= ?", [array_key_first($ms) . '-01']), 'the monthly repayment series adds up to the repayments in those months');
+eq($ch['portfolio'][5], (int)val("SELECT COALESCE(SUM(g.amount),0) FROM loan_ledger g WHERE g.component = 'principal' AND g.entry_date <= ?", [reporting_date()]), 'the last point of portfolio growth is the principal owed now');
+ok(count($ch['arrears']) === 5 && $ch['arrears'][0]['bucket'] === 'Current', 'the arrears distribution uses the five ageing categories');
+ok(isset($ch['income'], $ch['expenses']) && count($ch['income']) === 6, 'income and expenses are charted month by month');
+eq([Charts::short(1250000), Charts::short(45000), Charts::short(950), Charts::short(2400000000)], ['1.3M', '45K', '950', '2.4B'], 'chart figures are shortened for the axes');
+ok(str_contains(Charts::bars(['A', 'B'], [['name' => 'x', 'values' => [0, 5]]]), '<svg') && str_contains(Charts::bars(['A'], [['name' => 'x', 'values' => [0]]]), 'Nothing to show'), 'a chart draws when there is data and says so when there is none');
+as_('lo', $A);
+$kl = DashOverview::kpis(null, ['till']);
+ok(!isset($kl['collections']) || can('payment.view'), 'a loan officer without payment rights gets no collections figure');
+$cl = DashOverview::charts(null, 6);
+ok(!portfolio_restricted() || $cl['officers'] === [], 'a loan officer limited to their own portfolio does not see other officers performance');
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();

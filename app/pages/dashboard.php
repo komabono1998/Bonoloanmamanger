@@ -96,40 +96,68 @@ echo '<div class="welcome"><div><h1>Dashboard <span class="accent">Summary</span
 echo '<div class="dash-actions">' . (can('client.manage') ? '<a class="btn primary" href="' . e(url('clients', ['a' => 'new'])) . '">' . icon('plus', 14) . ' New Borrower</a>' : '') . (can('loan.create') ? '<a class="btn primary" href="' . e(url('loans', ['a' => 'new'])) . '">' . icon('plus', 14) . ' New Loan</a>' : '')
     . (can('payment.record') ? '<a class="btn primary" href="' . e(url('payments')) . '">' . icon('file', 14) . ' Payment Form</a>' : '') . '<a class="btn" href="' . e($_SERVER['REQUEST_URI'] ?? '') . '">' . icon('activity', 14) . ' Refresh</a></div>';
 
-$sm = null;
-$safe('The summary cards', function () use ($only, &$sm) {
-    $sm = Dashboard::summary($only);
-    $cards = '<div class="stat"><span class="stat-ic">' . icon('users', 26) . '</span><div><b>' . num($sm['clients']) . '</b><div class="sl">Total clients</div>' . Dashboard::trend($sm['clients'], $sm['clients_prev']) . '</div></div>'
-        . '<div class="stat"><span class="stat-ic">' . icon('clipboard', 26) . '</span><div><b>' . num($sm['active']) . '</b><div class="sl">Active loans</div><div class="trend">' . ($sm['overdue'] ? '<i class="down">' . $sm['overdue'] . ' overdue</i>' : '<i class="up">none overdue</i>') . ' · ' . $sm['new_loans_month'] . ' disbursed this month</div></div></div>'
-        . '<div class="stat"><span class="stat-ic">' . icon('dollar', 26) . '</span><div><b>' . ugx($sm['disbursed_total']) . '</b><div class="sl">Total disbursed <span class="muted">(cumulative)</span></div><div class="trend">' . ugx($sm['disbursed_month']) . ' this month</div></div></div>';
-    if (isset($sm['coll_today'])) $cards .= '<div class="stat"><span class="stat-ic">' . icon('card', 26) . '</span><div><b>' . ugx($sm['coll_today']) . '</b><div class="sl">Collections today</div>' . ($sm['coll_prev_day'] > 0 ? Dashboard::trend($sm['coll_today'], $sm['coll_prev_day'], 'vs ' . fmt_date($sm['coll_prev_day_date'])) : '<div class="trend">payments received today</div>') . '</div></div>';
-    else $cards .= '<div class="stat"><span class="stat-ic">' . icon('calendar', 26) . '</span><div><b>' . num($sm['due_today']) . '</b><div class="sl">Loans due today</div><div class="trend">accounts needing payment follow-up</div></div></div>';
-    echo '<div class="stats">' . $cards . '</div>';
-    echo '<div class="kpis kpis-sm">'
-        . kpi('Outstanding principal', ugx($sm['principal_out']), 'active + overdue loans, not yet repaid')
-        . kpi('Overdue loan balance', ugx($sm['overdue_balance']), 'requires collection follow-up', $sm['overdue_balance'] ? 'bad' : '')
-        . kpi('Pending applications', num($sm['pending_apps']), 'awaiting assessment or approval', $sm['pending_apps'] ? 'warn' : '')
-        . kpi('Loans due today', num($sm['due_today']), 'accounts requiring follow-up', $sm['due_today'] ? 'warn' : '') . '</div>';
+// ---------------------------------------------------------------- management overview: the headline indicators and the charts
+$qs = $_GET; unset($qs['p']);
+$here = fn(array $o) => url('dashboard', array_filter(array_merge($qs, $o), fn($v) => $v !== '' && $v !== null));
+$nM = in_array((int)get('months'), [6, 12, 24], true) ? (int)get('months') : 12;
+$cashAll = array_keys(DashOverview::CASH_TYPES);
+$cashSel = array_values(array_intersect(array_filter(explode(',', (string)get('cash'))), $cashAll)) ?: $cashAll;
+$showCash = can('payment.view');
+
+$safe('The indicators', function () use ($only, $cashSel, $cashAll, $here) {
+    $k = DashOverview::kpis($only, $cashSel);
+    $tile = fn(string $ic, string $label, string $value, string $sub, string $tone = '', ?string $href = null) => '<' . ($href ? 'a href="' . e($href) . '"' : 'div') . ' class="ov-tile ' . $tone . '"><span class="ov-ic">' . icon($ic, 20) . '</span><div><small>' . e($label) . '</small><b>' . $value . '</b><span class="ov-sub">' . $sub . '</span></div></' . ($href ? 'a' : 'div') . '>';
+    $t = '';
+    $t .= $tile('users', 'Total Clients', num($k['clients']), 'all registered clients · +' . num($k['new_clients_month']) . ' this month', 'c1', can('client.view') ? url('clients') : null);
+    $t .= $tile('briefcase', 'Active Borrowers', num($k['borrowers']), 'clients with active loans', 'c2', can('loan.view') ? url('loans', ['status' => 'Active']) : null);
+    $t .= $tile('dollar', 'Total Disbursed', ugx($k['disbursed']), 'cumulative · ' . num($k['disbursed_n']) . ' loans · ' . ugx($k['disbursed_month']) . ' this month', 'c3');
+    $t .= $tile('layers', 'Outstanding Portfolio', ugx($k['outstanding']), 'remaining loan principal', 'c4', can('portfolio.view') ? url('portfolio') : null);
+    if (isset($k['collections'])) $t .= $tile('card', 'Total Collections', ugx($k['collections']), 'repayments collected · ' . ugx($k['collections_month']) . ' this month', 'c5', can('payment.view') ? url('payments', ['tab' => 'history']) : null);
+    $t .= $tile('trend', 'Interest Income', '<span class="ov-pair"><i>Earned</i> ' . ugx($k['interest_earned']) . '</span><span class="ov-pair"><i>Collected</i> ' . ugx($k['interest_collected']) . '</span>', 'earned = charged to loans · collected = received · ' . ugx($k['interest_receivable']) . ' still to collect', 'c6');
+    $t .= $tile('alert', 'Overdue Portfolio', ugx($k['overdue_owed']), num($k['overdue_n']) . ' overdue loan(s) · ' . num($k['overdue_clients']) . ' client(s) · total owed', $k['overdue_owed'] ? 'bad' : 'ok', can('portfolio.view') ? url('arrears') : null);
+    $t .= $tile('shield', 'PAR 30', e($k['par30']) . '%', ugx($k['par30_amount']) . ' of principal is over 30 days late', $k['par30'] > 10 ? 'bad' : ($k['par30'] > 5 ? 'warn' : 'ok'), can('portfolio.view') ? url('arrears', ['tab' => 'ageing']) : null);
+    if (isset($k['cash'])) {
+        $chips = '';
+        foreach (DashOverview::CASH_TYPES as $ct => $cl) {
+            $on = in_array($ct, $cashSel, true);
+            $next = $on ? array_values(array_diff($cashSel, [$ct])) : array_merge($cashSel, [$ct]);
+            $chips .= '<a class="chip-c' . ($on ? ' on' : '') . '" href="' . e($here(['cash' => (count($next) && count($next) < count($cashAll)) ? implode(',', $next) : ''])) . '" title="' . e(($on ? 'Leave out ' : 'Include ') . $cl) . '">' . e($cl) . ($on ? ' ' . Charts::short($k['cash'][$ct]) : '') . '</a>';
+        }
+        $t .= $tile('building', 'Total Cash Available', ugx($k['cash_total']), 'cash position across the accounts chosen:<div class="chips-c">' . $chips . '</div>', 'c9', null);
+    }
+    $t .= $tile('clipboard', 'Active Loans', num($k['active_loans']), 'currently active (incl. overdue)', 'c10', can('loan.view') ? url('loans', ['status' => 'Active']) : null);
+    $t .= $tile('inbox', 'Loans Awaiting Approval', num($k['awaiting']), 'pending loan applications', $k['awaiting'] ? 'warn' : '', can('loan.view') ? url('loans', ['stage' => 'Under Review']) : null);
+    $t .= $tile('calendar', 'Loans Due Today', num($k['due_today']), 'scheduled repayments due today · ' . ugx($k['due_today_amount']), $k['due_today'] ? 'warn' : '', can('payment.view') ? url('payments', ['tab' => 'outstanding']) : null);
+    echo '<div class="ov-grid">' . $t . '</div>';
 });
 
-// headline panels: collections, disbursements and portfolio quality (this week / month / year, with a 14-day trend)
-$safe('The headline panels', function () use ($only, &$sm) {
-    if (!$sm) return;
-    $pd = Dashboard::periods($only);
-    $row = fn(string $c, string $l, int $v) => '<li><i class="' . $c . '"></i><span>' . $l . '</span><b>' . ugx($v) . '</b></li>';
-    $panel = fn(string $title, string $hint, array $d, string $cls) => '<div class="card pnl ' . $cls . '"><div class="pnl-h"><h3>' . $title . '</h3><small>' . $hint . '</small></div><div class="pnl-v"><b>' . ugx($d['month']) . '</b>' . Dashboard::sparkline($d['series']) . '</div>'
-        . '<ul class="pnl-l">' . $row('c1', 'This week', $d['week']) . $row('c2', 'This month', $d['month']) . $row('c3', 'This year', $d['year']) . '</ul></div>';
-    $html = '';
-    if (isset($pd['coll'])) $html .= $panel('Collections', 'this month · last 14 days', $pd['coll'], 'p-coll');
-    $html .= $panel('Disbursements', 'this month · last 14 days', $pd['disb'], 'p-disb');
-    $out = max(1, $sm['principal_out']);
-    $par = min(100, round($sm['overdue_balance'] / $out * 100, 1));
-    $act = max(0, $sm['active'] - $sm['overdue']);
-    $tot = max(1, $sm['active']);
-    $html .= '<div class="card pnl p-risk"><div class="pnl-h"><h3>Portfolio quality</h3><small>active loans · arrears</small></div><div class="pnl-v"><b>' . $par . '%</b><span class="muted">at risk (overdue balance ÷ outstanding principal)</span></div>'
-        . '<div class="pnl-bars"><div><small>Performing loans</small><b>' . num($act) . '</b><div class="meter"><i style="width:' . round($act / $tot * 100) . '%"></i></div></div>'
-        . '<div><small>Overdue loans</small><b>' . num($sm['overdue']) . '</b><div class="meter bad"><i style="width:' . round($sm['overdue'] / $tot * 100) . '%"></i></div></div></div></div>';
-    echo '<div class="pnls">' . $html . '</div>';
+$safe('The charts', function () use ($only, $nM, $here, $showCash) {
+    $c = DashOverview::charts($only, $nM);
+    $ml = $c['months'];
+    $card = fn(string $title, string $sub, string $body) => '<div class="card ch-card"><div class="card-h"><div><h2>' . e($title) . '</h2><small class="muted">' . e($sub) . '</small></div></div>' . $body . '</div>';
+    $pills = '<div class="seg">'; foreach ([6, 12, 24] as $m) $pills .= '<a class="' . ($m === $nM ? 'on' : '') . '" href="' . e($here(['months' => $m === 12 ? '' : $m])) . '">' . $m . ' months</a>'; $pills .= '</div>';
+    echo '<div class="ch-head"><h2>Trends</h2>' . $pills . '</div><div class="ch-grid">';
+    echo $card('Monthly loan disbursements', 'Principal released each month', Charts::bars($ml, [['name' => 'Disbursed', 'values' => $c['disbursed'], 'color' => 'var(--brand)']], ['label' => 'Monthly loan disbursements', 'fmt' => fn($v) => ugx($v)]));
+    if (isset($c['repaid'])) echo $card('Monthly repayment trend', 'Repayments collected each month', Charts::line($ml, [['name' => 'Collected', 'values' => $c['repaid'], 'color' => '#2d7ff0']], ['label' => 'Monthly repayments', 'fmt' => fn($v) => ugx($v)]));
+    echo $card('Loan portfolio growth', 'Principal still owed at each month end', Charts::line($ml, [['name' => 'Outstanding principal', 'values' => $c['portfolio'], 'color' => '#8bd03a']], ['label' => 'Loan portfolio growth', 'fmt' => fn($v) => ugx($v)]));
+    $prod = array_map(fn($r) => ['label' => $r['product'], 'value' => $r['outstanding'], 'note' => $r['outstanding'] > 0 ? 'PAR 30 ' . round($r['par30'] / $r['outstanding'] * 100, 1) . '% · ' . $r['n'] . ' loan(s) disbursed' : $r['n'] . ' loan(s) disbursed, none outstanding'], $c['products']);
+    echo $card('Loan performance by product', 'Principal outstanding and portfolio at risk', Charts::hbars($prod, ['label' => 'Loan performance by product', 'fmt' => fn($v) => ugx((int)$v)]));
+    if (isset($c['repaid'])) {
+        $eff = array_sum($c['expected']) > 0 ? round(array_sum($c['repaid']) / array_sum($c['expected']) * 100) . '% of the instalments due was collected over these months' : 'no instalments fell due in these months';
+        echo $card('Repayment performance', $eff, Charts::bars($ml, [['name' => 'Expected (instalments due)', 'values' => $c['expected'], 'color' => 'var(--side)'], ['name' => 'Collected', 'values' => $c['repaid'], 'color' => 'var(--brand)']], ['label' => 'Repayment performance', 'fmt' => fn($v) => ugx($v)]));
+    }
+    $ar = array_values(array_filter($c['arrears'], fn($r) => $r['bucket'] !== 'Current'));
+    $parts = []; foreach ($ar as $i => $r) $parts[] = ['label' => $r['bucket'] . ' · ' . $r['loans'] . ' loan(s)', 'value' => $r['total'], 'color' => ['#e6a100', '#ff5b4d', '#c2185b', '#7a1030'][$i] ?? Charts::color($i)];
+    echo $card('Arrears distribution', 'Amount owed on overdue loans by days past due', Charts::donut($parts, ['label' => 'Arrears distribution', 'centre' => Charts::short(array_sum(array_column($ar, 'total'))), 'centre_label' => 'overdue', 'empty' => 'No overdue loans. Everything is up to date.', 'fmt' => fn($v) => ugx((int)$v)]));
+    if ($c['officers']) {
+        $off = array_map(fn($r) => ['label' => $r['officer'], 'value' => $r['outstanding'], 'note' => $r['loans'] . ' loan(s)' . (isset($r['collected']) ? ' · collected ' . Charts::short($r['collected']) : '') . ' · PAR 30 ' . ($r['outstanding'] > 0 ? round($r['par30'] / $r['outstanding'] * 100, 1) : 0) . '%'], $c['officers']);
+        echo $card('Loan officer performance', 'Portfolio each officer manages, with collections in the period', Charts::hbars($off, ['label' => 'Loan officer performance', 'fmt' => fn($v) => ugx((int)$v)]));
+    }
+    if (isset($c['income'])) {
+        $net = array_sum($c['income']) - array_sum($c['expenses']);
+        echo $card('Income versus expenses', ($net >= 0 ? 'Surplus ' : 'Deficit ') . ugx(abs($net)) . ' over these months (cash basis)', Charts::bars($ml, [['name' => 'Income', 'values' => $c['income'], 'color' => '#8bd03a'], ['name' => 'Expenses', 'values' => $c['expenses'], 'color' => '#ff5b4d']], ['label' => 'Income versus expenses', 'fmt' => fn($v) => ugx($v)]));
+    }
+    echo '</div>';
 });
 
 $safe('The loan lists', function () use ($only) {
@@ -152,38 +180,6 @@ $safe('The role summary', function () use ($only) {
         if (!empty($b['table']) && $b['table']['rows']) data_table($b['table']['cols'], $b['table']['rows'], ['class' => 'nofilter']);
         echo '</div>';
     }
-});
-
-// two default charts: collections trend (with comparison and target) and loan portfolio status
-$showCash = can('payment.view');
-$safe('The charts', function () use ($only, $showCash) {
-    $mode = in_array(get('trend'), ['d', 'w', 'm'], true) ? get('trend') : 'd';
-    echo '<div class="dash-grid' . ($showCash ? '' : ' one') . '">';
-    if ($showCash) {
-        $ser = Dashboard::collectionSeries($only, $mode);
-        $labels = ['d' => 'Daily', 'w' => 'Weekly', 'm' => 'Monthly'];
-        echo '<div class="card"><div class="card-h"><h2>Collections trend</h2><div class="seg">';
-        foreach ($labels as $k => $l) echo '<a class="' . ($k === $mode ? 'on' : '') . '" href="' . e(url('dashboard', array_filter(['trend' => $k] + $_GET, fn($v, $kk) => $kk !== 'p' && $v !== '', ARRAY_FILTER_USE_BOTH))) . '">' . $l . '</a>';
-        echo '</div></div>';
-        $has = array_filter(array_column($ser['rows'], 'cur')) || array_filter(array_column($ser['rows'], 'prev'));
-        echo $has ? Dashboard::collectionsChart($ser) : '<p class="muted">No collections posted in this period yet.</p>';
-        echo '<div class="chart-legend"><span><i style="background:var(--brand)"></i> Current period</span><span><i class="ln" style="background:var(--side)"></i> Previous period</span>'
-            . ($ser['target'] > 0 ? '<span><i class="ln dash"></i> Target ' . e(ugx($ser['target'])) . '</span>' : '<span class="muted">No target set (Settings → Cash &amp; End of Day)</span>') . '</div></div>';
-    }
-    $st = Dashboard::statusBreakdown($only);
-    $tot = array_sum(array_column($st, 'n'));
-    $cols = ['Active' => 'var(--side)', 'Overdue' => 'var(--brand)', 'Pending' => 'color-mix(in srgb, var(--brand) 55%, #fff)', 'Closed' => 'color-mix(in srgb, var(--brand) 22%, #fff)'];
-    $circ = 2 * M_PI * 62; $off = 0; $arcs = '';
-    if ($tot) foreach ($st as $k => $g) {
-        if (!$g['n']) continue;
-        $len = $circ * $g['n'] / $tot;
-        $arcs .= '<circle cx="85" cy="85" r="62" fill="none" stroke="' . $cols[$k] . '" stroke-width="24" stroke-dasharray="' . round($len, 2) . ' ' . round($circ - $len, 2) . '" stroke-dashoffset="' . round(-$off, 2) . '" transform="rotate(-90 85 85)"><title>' . e($k . ': ' . $g['n']) . '</title></circle>';
-        $off += $len;
-    } else $arcs = '<circle cx="85" cy="85" r="62" fill="none" stroke="var(--line)" stroke-width="24"/>';
-    echo '<div class="card"><div class="card-h"><h2>Loan portfolio status</h2></div><div class="donut-wrap"><svg class="donut" viewBox="0 0 170 170" role="img" aria-label="Loan portfolio status">' . $arcs
-        . '<text class="dn" x="85" y="88" text-anchor="middle">' . $tot . '</text><text class="dl" x="85" y="106" text-anchor="middle">Total loans</text></svg><ul class="legend">';
-    foreach ($st as $k => $g) echo '<li><i style="background:' . $cols[$k] . '"></i><span>' . e($k) . '<small class="muted"> ' . ($k === 'Closed' ? '' : ($k === 'Pending' ? '· requested / approved ' : '· outstanding ') . e(ugx($g['v']))) . '</small></span><b>' . $g['n'] . ($tot ? ' (' . round($g['n'] / $tot * 100) . '%)' : '') . '</b></li>';
-    echo '</ul></div></div></div>';
 });
 
 // quick actions + recent activity
