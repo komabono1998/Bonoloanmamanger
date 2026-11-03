@@ -28,6 +28,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="<?= e(url('manifest')) ?>">
 <link rel="stylesheet" href="<?= e(asset('style.css')) ?>">
+<script src="<?= e(asset('theme.js')) ?>"></script>
 <style><?= brand_theme_css() ?></style>
 </head>
 <body class="<?= $layout === 'bare' ? 'bare' : 'app' ?>"<?= $layout === 'bare' ? '' : ' data-idle-ms="' . (int)(setting_int('session_timeout_min') * 60000) . '"' ?>>
@@ -95,6 +96,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
       <a class="bell" href="<?= e(url('inbox')) ?>" title="My approvals"><?= icon('bell', 20) ?><?php if ($inboxN): ?><span class="bell-n"><?= (int)$inboxN ?></span><?php endif; ?></a>
     <?php endif; ?>
     <a class="bell" href="<?= e(url('notifications')) ?>" title="Notifications"><?= icon('mail', 20) ?><?php if ($notifN): ?><span class="bell-n"><?= (int)$notifN ?></span><?php endif; ?></a>
+    <button type="button" class="theme-btn" data-theme-toggle title="Switch between light and dark" aria-label="Switch between light and dark theme"><span class="i-sun"><?= icon('sun', 18) ?></span><span class="i-moon"><?= icon('moon', 18) ?></span></button>
     <details class="me"><summary><?= pfp(user_photo_map()[(int)uid()] ?? null, user()['full_name'], 38) ?><span class="me-t"><b><?= e(user()['full_name']) ?></b><small><?= e(user()['role']) ?><?= !empty(user()['staff_no']) ? ' · ' . e(user()['staff_no']) : '' ?></small><small class="sysdate" title="The system date moves on when End of Day is run"><?= icon('calendar', 11) ?> System date <b><?= e(system_date_label()) ?></b></small></span><?= icon('down', 16) ?></summary>
       <div class="quick-menu"><a href="<?= e(url('account')) ?>"><?= icon('user', 16) ?> My account &amp; security</a><a href="<?= e(url('logout')) ?>"><?= icon('logout', 16) ?> Sign out</a></div>
     </details>
