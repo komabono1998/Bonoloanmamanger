@@ -4,6 +4,8 @@
 final class Payments
 {
     public const METHODS = ['Cash', 'Bank Transfer', 'Mobile Money', 'Other'];
+    /** Payer and account details of the payment being recorded (set by record(), read by post()). */
+    private static array $details = [];
 
     public static function allocationOrder(): array
     {
@@ -11,6 +13,41 @@ final class Payments
         $o = array_values(array_filter(array_map('trim', explode(',', setting('alloc_order'))), fn($c) => in_array($c, $valid, true)));
         foreach ($valid as $c) if (!in_array($c, $o, true)) $o[] = $c;
         return $o;
+    }
+
+    /** The day's repayments: by method, by cashier and by what they paid off, against what fell due. */
+    public static function dailySummary(string $date, ?array $only = null): array
+    {
+        $bw = branch_scope('p.branch_id', $only);
+        $base = "FROM payments p WHERE p.business_date = ? AND $bw";
+        $posted = "p.status = 'Posted'";
+        return [
+            'date' => $date,
+            'by_method' => rows("SELECT p.method, COUNT(*) AS n, COALESCE(SUM(p.amount),0) AS amount $base AND $posted GROUP BY p.method ORDER BY p.method", [$date]),
+            'by_cashier' => rows("SELECT u.full_name, COUNT(*) AS n, COALESCE(SUM(p.amount),0) AS amount FROM payments p JOIN users u ON u.id = p.cashier_id WHERE p.business_date = ? AND $bw AND $posted GROUP BY u.full_name ORDER BY u.full_name", [$date]),
+            'by_component' => rows("SELECT a.component, COALESCE(SUM(a.amount),0) AS amount FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE p.business_date = ? AND $bw AND $posted GROUP BY a.component ORDER BY a.component", [$date]),
+            'reversed' => row("SELECT COUNT(*) AS n, COALESCE(SUM(p.amount),0) AS amount $base AND p.status = 'Reversed'", [$date]),
+            'total' => row("SELECT COUNT(*) AS n, COALESCE(SUM(p.amount),0) AS amount $base AND $posted", [$date]),
+            'due' => (int)val("SELECT COALESCE(SUM(s.total_due),0) FROM repayment_schedules s JOIN loans l ON l.id = s.loan_id WHERE s.status = 'Current' AND s.due_date = ? AND l.status IN ('Active','Overdue','Closed') AND " . branch_scope('l.branch_id', $only), [$date]),
+            'list' => rows("SELECT r.receipt_no, l.loan_no, c.full_name, p.amount, p.method, p.reference, u.full_name AS cashier FROM payments p JOIN loans l ON l.id = p.loan_id JOIN clients c ON c.id = p.client_id JOIN users u ON u.id = p.cashier_id LEFT JOIN receipts r ON r.payment_id = p.id WHERE p.business_date = ? AND $bw AND $posted ORDER BY p.id", [$date]),
+        ];
+    }
+
+    /** Open loans with what is owed now and what falls due next, most urgent first. */
+    public static function outstanding(?array $only = null, int $limit = 300): array
+    {
+        $today = reporting_date();
+        $out = [];
+        foreach (rows("SELECT l.* FROM loans l WHERE l.status IN ('Active','Overdue') AND " . branch_scope('l.branch_id', $only) . ' ORDER BY l.due_date, l.id LIMIT ' . (int)$limit) as $l) {
+            $info = Loans::overdueInfo($l);
+            $next = LoanAccounts::nextInstalment($l);
+            $b = Loans::balances((int)$l['id']);
+            $cl = row('SELECT full_name, client_no, phone FROM clients WHERE id = ?', [$l['client_id']]);
+            $out[] = ['id' => (int)$l['id'], 'loan_no' => $l['loan_no'], 'account_no' => $l['account_no'], 'full_name' => $cl['full_name'], 'phone' => $cl['phone'], 'status' => $l['status'],
+                'overdue_amount' => (int)$info['amount'], 'days' => (int)$info['days'], 'next_date' => $next['due_date'] ?? null, 'next_amount' => $next ? (int)$next['remaining'] : 0, 'total_out' => (int)$b['total'],
+                'bucket' => $info['since'] ? 'Overdue' : (($next['due_date'] ?? '9999') === $today ? 'Due today' : ((($next['due_date'] ?? '9999') <= Calc::addDays($today, 7)) ? 'Due this week' : 'Later'))];
+        }
+        return $out;
     }
 
     /** What a payment would be allocated to, for display before posting. */
@@ -27,9 +64,9 @@ final class Payments
         $like = '%' . $term . '%';
         $sql = "SELECT l.id, l.loan_no, l.status, l.due_date, c.full_name, c.client_no, c.phone, b.total_out, b.principal_out, b.interest_out, b.penalty_out, b.fee_out
                 FROM loans l JOIN clients c ON c.id = l.client_id JOIN v_loan_balances b ON b.loan_id = l.id
-                WHERE " . branch_scope('l.branch_id') . " AND (l.loan_no LIKE ? OR c.client_no LIKE ? OR c.full_name LIKE ? OR c.phone LIKE ? OR c.phone2 LIKE ?)"
+                WHERE " . branch_scope('l.branch_id') . " AND (l.loan_no LIKE ? OR l.account_no LIKE ? OR c.client_no LIKE ? OR c.full_name LIKE ? OR c.phone LIKE ? OR c.phone2 LIKE ?)"
             . ($openOnly ? " AND l.status IN ('Active','Overdue')" : " AND l.status IN ('Active','Overdue','Closed')") . ' ORDER BY l.id DESC LIMIT 50';
-        return rows($sql, [$like, $like, $like, $like, $like]);
+        return rows($sql, [$like, $like, $like, $like, $like, $like]);
     }
 
     public static function record(array $in): int
@@ -41,7 +78,18 @@ final class Payments
         must(in_array($method, self::METHODS, true), 'Select a payment method.');
         $ref = trim($in['reference'] ?? '');
         must($method === 'Cash' || $ref !== '', 'A transaction reference is required for non-cash payments.');
-        return self::post($loan, $amount, $method, $ref, trim($in['remarks'] ?? ''), $in['txn_token'] ?? '', ($in['excess_mode'] ?? 'reject') === 'credit');
+        $channel = clean($in['channel'] ?? ''); $payer = clean($in['payer_name'] ?? ''); $payerAcc = clean($in['payer_account'] ?? '');
+        $acct = null;
+        if ($method === 'Mobile Money') {
+            if ($payerAcc !== '') { must(Sms::phone($payerAcc) !== null, 'The mobile-money number the client paid from is not valid (for example 0772 123456).'); $payerAcc = Sms::phone($payerAcc); }
+        }
+        if ($method === 'Bank Transfer' || $method === 'Mobile Money') {
+            $acct = (int)($in['account_id'] ?? 0) ?: null;
+            if ($acct) must((bool)val('SELECT COUNT(*) FROM cash_accounts WHERE id = ? AND branch_id = ? AND type = ? AND active = 1', [$acct, $loan['branch_id'], $method === 'Bank Transfer' ? 'bank' : 'mobile']), 'Choose the ' . ($method === 'Bank Transfer' ? 'bank' : 'mobile-money') . ' account that received the money.');
+        } else { $channel = $payer = $payerAcc = ''; }
+        self::$details = ['channel' => $channel ?: null, 'payer_name' => $payer ?: null, 'payer_account' => $payerAcc ?: null, 'account_id' => $acct];
+        try { return self::post($loan, $amount, $method, $ref, trim($in['remarks'] ?? ''), $in['txn_token'] ?? '', ($in['excess_mode'] ?? 'reject') === 'credit'); }
+        finally { self::$details = []; }
     }
 
     /** Core posting routine, shared by ordinary payments and customer-credit applications. */
@@ -77,7 +125,7 @@ final class Payments
                 'branch_id' => $br, 'loan_id' => $loanId, 'client_id' => $loan['client_id'], 'payment_date' => $bd, 'business_date' => $bd, 'amount' => $amount,
                 'method' => $method, 'reference' => $ref ?: null, 'cashier_id' => uid(), 'session_id' => $session['id'] ?? null,
                 'remarks' => $remarks ?: null, 'status' => 'Posted', 'txn_token' => $token, 'prev_balance' => $b['total'], 'created_at' => now(),
-            ]);
+            ] + (self::$details ?: []));
             foreach ($alloc['allocations'] as $comp => $amt) {
                 insert('payment_allocations', ['payment_id' => $pid, 'loan_id' => $loanId, 'component' => $comp, 'amount' => $amt]);
                 Loans::ledger($loanId, 'payment', $comp, -$amt, 'payment', $pid, 'Payment received (' . $method . ')', $bd);
@@ -91,7 +139,7 @@ final class Payments
             // money movement (credit applications move no cash: the cash was received earlier)
             if ($creditId === null) {
                 Cash::record(['session' => $session['id'] ?? null, 'direction' => 1, 'amount' => $amount, 'category' => 'collection', 'method' => $method,
-                    'ref_type' => 'payment', 'ref_id' => $pid, 'reference' => $ref ?: null, 'description' => 'Payment ' . $loan['loan_no'], 'bd' => $bd, 'branch' => $br]);
+                    'ref_type' => 'payment', 'ref_id' => $pid, 'reference' => $ref ?: null, 'description' => 'Payment ' . $loan['loan_no'], 'bd' => $bd, 'branch' => $br] + (!empty(self::$details['account_id']) ? ['account_id' => (int)self::$details['account_id']] : []));
             }
             $rno = make_number('receipt_prefix', 'receipt', true);
             insert('receipts', ['receipt_no' => $rno, 'payment_id' => $pid, 'issued_at' => now(), 'issued_by' => uid(), 'status' => 'Valid']);

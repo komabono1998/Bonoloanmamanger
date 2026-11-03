@@ -1564,6 +1564,33 @@ eq(LoanAccounts::statusOf($oldNow), 'Closed', 'a refinanced loan shows as Closed
 eq(Loans::get($nl)['status'], 'Active', 'the new loan is active');
 set_setting('refinance_allowed', '0', 1);
 
+// ============================================================ repayments: mobile money, account search, allocation policy, daily summary, outstanding
+section('Repayments: mobile money, search by account number, allocation policy and summaries');
+as_('cash');
+$accNo = (string)Loans::get($nl)['account_no'];
+ok(in_array((int)$nl, array_map('intval', array_column(Payments::searchLoans($accNo), 'id')), true), 'a loan is found by its loan account number');
+$payM = ['loan_id' => $nl, 'amount' => '500,000', 'method' => 'Mobile Money', 'reference' => 'MP-T9-1', 'channel' => 'MTN MoMo', 'payer_account' => '0772 111 222', 'account_id' => $mm];
+throws(fn() => Payments::record(['payer_account' => 'abc', 'reference' => 'MP-T9-X'] + $payM), 'not valid', 'a mobile-money number that is not a number is refused');
+$bankAcc = (int)val("SELECT id FROM cash_accounts WHERE branch_id = ? AND type = 'bank' AND active = 1 LIMIT 1", [$A]);
+throws(fn() => Payments::record(['account_id' => $bankAcc, 'reference' => 'MP-T9-Y'] + $payM), 'mobile-money account', 'the receiving account must match the payment method');
+$mmBefore = Cash::accountBalance($mm);
+$pid = Payments::record($payM);
+$pm = row('SELECT * FROM payments WHERE id = ?', [$pid]);
+eq([$pm['channel'], $pm['payer_account'], (int)$pm['account_id']], ['MTN MoMo', '256772111222', $mm], 'the payer, network and receiving account are recorded');
+eq(Cash::accountBalance($mm), $mmBefore + 500000, 'the money lands in the mobile-money account');
+throws(fn() => Payments::record($payM), 'already been recorded', 'the same transaction reference cannot be recorded twice');
+eq(array_values(Payments::preview($nl, 100000)['allocations']), [100000], 'a payment is applied to the loan');
+set_setting('alloc_order', 'principal,interest,penalty,fee', 1);
+eq(Payments::allocationOrder(), ['principal', 'interest', 'penalty', 'fee'], 'the institution can set its own allocation order');
+eq(Payments::preview($nl, 100000)['allocations'], ['principal' => 100000], 'with principal first, the payment clears principal first');
+set_setting('alloc_order', 'penalty,fee,interest,principal', 1);
+$ds = Payments::dailySummary(reporting_date($A));
+ok(in_array('Mobile Money', array_column($ds['by_method'], 'method'), true) && (int)$ds['total']['amount'] >= 500000, 'the daily summary shows the repayments by method');
+ok(array_sum(array_column($ds['by_component'], 'amount')) > 0, 'the daily summary shows what the money paid off');
+$os = Payments::outstanding();
+$mine = array_values(array_filter($os, fn($r) => $r['id'] === (int)$nl));
+ok(count($mine) === 1 && $mine[0]['next_amount'] > 0 && $mine[0]['total_out'] > 0, 'outstanding tracking lists the loan with its next instalment and what is owed');
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();

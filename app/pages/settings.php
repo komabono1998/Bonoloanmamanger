@@ -53,7 +53,7 @@ $GROUPS = [
         'penalty_grace_days' => ['Grace days before penalties start', 'number'], 'default_after_days' => ['Classify as "defaulted" after (days overdue)', 'number'],
     ]],
     'payments' => ['Payments & clients', 'settings.policy', [
-        'alloc_order' => ['Payment allocation priority', 'select', ['penalty,fee,interest,principal' => 'Penalty → Fees → Interest → Principal', 'fee,interest,principal,penalty' => 'Fees → Interest → Principal → Penalty',
+        'alloc_order' => ['Payment allocation priority', 'order', ['penalty,fee,interest,principal' => 'Penalty → Fees → Interest → Principal', 'fee,interest,principal,penalty' => 'Fees → Interest → Principal → Penalty',
             'interest,principal,penalty,fee' => 'Interest → Principal → Penalty → Fees', 'principal,interest,penalty,fee' => 'Principal → Interest → Penalty → Fees', 'interest,penalty,fee,principal' => 'Interest → Penalty → Fees → Principal']],
         'reversal_independent_approval' => ['Payment reversals need an independent approver', 'checkbox', 'Recommended ON: the requester can never approve their own reversal.'],
         'client_categories' => ['Client categories (comma-separated)', 'text', 'The list offered when registering a client, for example: Individual, Salaried employee, Small business / trader, Farmer. Leave blank for the standard list.'],
@@ -105,6 +105,13 @@ if ($a === 'save') post_action(function () use ($GROUPS, $tab) {
             if ($key === 'smtp_pass') {
                 $pw = (string)($_POST[$key] ?? '');
                 if ($pw !== '') set_setting($key, encrypt_secret($pw), uid(), false);
+                continue;
+            }
+            if ($type === 'order') {
+                $pick = [];
+                foreach ([1, 2, 3, 4] as $i) $pick[] = (string)($_POST[$key . '_' . $i] ?? '');
+                must(!array_diff($pick, ['penalty', 'fee', 'interest', 'principal']) && count(array_unique($pick)) === 4, 'Choose each of penalty, fees, interest and principal exactly once in the allocation order.');
+                set_setting($key, implode(',', $pick), uid());
                 continue;
             }
             if ($type === 'checkbox') $v = !empty($_POST[$key]) ? '1' : '0';
@@ -323,6 +330,17 @@ foreach ($g[2] as $key => $def) {
         echo '<label class="swatch-any" title="Pick any colour"><input type="color" name="' . e($key) . '" value="' . e($cur) . '" data-colour-input> <span>Choose any colour</span></label></div>'
             . '<div class="colour-preview"><span class="cp-btn" data-cp-btn style="background:' . e($cur) . '">Sample button</span><span class="cp-bar" data-cp-bar style="background:' . e($cur) . '"></span></div><small>' . e($help) . '</small></div>';
         echo '<script>(function(){var w=document.querySelector(".colour-pick"),i=w.querySelector("[data-colour-input]");function set(h){i.value=h;w.querySelectorAll(".swatch").forEach(function(s){s.classList.toggle("on",s.getAttribute("data-hex")===h.toLowerCase())});w.querySelector("[data-cp-btn]").style.background=h;w.querySelector("[data-cp-bar]").style.background=h}w.querySelectorAll(".swatch").forEach(function(s){s.addEventListener("click",function(){set(s.getAttribute("data-hex"))})});i.addEventListener("input",function(){set(i.value)})})();</script>';
+        continue;
+    }
+    if ($type === 'order') {
+        $cur = Payments::allocationOrder();
+        echo '<div class="fld span2"><label>' . e($label) . '</label><div class="order-pick">';
+        foreach ([1, 2, 3, 4] as $i) {
+            echo '<span><small>' . $i . (['', 'st', 'nd', 'rd', 'th'][$i]) . '</small><select name="' . e($key) . '_' . $i . '" aria-label="Priority ' . $i . '">';
+            foreach (['penalty' => 'Penalties', 'fee' => 'Fees', 'interest' => 'Interest', 'principal' => 'Principal'] as $ck => $cl) echo '<option value="' . $ck . '"' . ($cur[$i - 1] === $ck ? ' selected' : '') . '>' . $cl . '</option>';
+            echo '</select></span>';
+        }
+        echo '</div><small>The order every repayment is applied in, following the institution\'s approved lending policy. Each item is used once.</small></div>';
         continue;
     }
     $opts = ['value' => $key === 'smtp_pass' ? '' : setting($key), 'help' => $help, 'span' => in_array($key, ['business_address', 'receipt_footer', 'backup_dir', 'working_days'], true) ? 2 : 1];

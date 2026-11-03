@@ -14,6 +14,7 @@ $small = setting('receipt_paper') === '80mm';
     <div><b>Loan ID</b> <?= e($r['loan_no']) ?></div>
     <div><b>Payment method</b> <?= e($r['method']) ?></div>
     <div><b>Reference</b> <?= e($r['reference']) ?: '—' ?></div>
+    <?php if (!empty($r['channel']) || !empty($r['payer_account'])): ?><div><b>Paid through</b> <?= e(trim(($r['channel'] ?? '') . ' ' . ($r['payer_account'] ?? '') . ($r['payer_name'] ? ' (' . $r['payer_name'] . ')' : ''))) ?></div><?php endif; ?>
     <div><b>Cashier</b> <?= e($r['cashier_name']) ?></div>
   </div>
   <table>

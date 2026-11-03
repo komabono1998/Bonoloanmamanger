@@ -143,6 +143,24 @@ switch ($doc) {
         doc_foot();
         break;
     }
+    case 'dailyrepayments': {
+        must(can('payment.view'), 'You do not have permission to perform this action.');
+        $day = is_date(get('date')) ? get('date') : reporting_date();
+        $ds = Payments::dailySummary($day);
+        audit('Daily repayment summary printed', 'Documents', 'payments', $day, null, $day);
+        doc_head('Daily repayments ' . $day);
+        echo '<div class="doc">'; doc_biz('DAILY REPAYMENT SUMMARY', 'Business date ' . fmt_date($day));
+        echo kv(['Repayments received' => ugx((int)$ds['total']['amount']), 'Receipts' => (string)(int)$ds['total']['n'], 'Instalments due that day' => ugx($ds['due']), 'Reversed that day' => ugx((int)$ds['reversed']['amount'])]);
+        echo '<h2>By payment method</h2><table><tr><th>Method</th><th class="r">Receipts</th><th class="r">Amount</th></tr>';
+        foreach ($ds['by_method'] as $r) echo '<tr><td>' . e($r['method']) . '</td><td class="r">' . (int)$r['n'] . '</td><td class="r">' . num($r['amount']) . '</td></tr>';
+        echo '</table><h2>What the money paid off</h2><table><tr><th>Component</th><th class="r">Amount</th></tr>';
+        foreach ($ds['by_component'] as $r) echo '<tr><td>' . e(ucfirst($r['component'])) . '</td><td class="r">' . num($r['amount']) . '</td></tr>';
+        echo '</table><h2>Receipts</h2><table><tr><th>Receipt</th><th>Loan</th><th>Client</th><th>Method</th><th>Reference</th><th class="r">Amount</th></tr>';
+        foreach ($ds['list'] as $r) echo '<tr><td>' . e($r['receipt_no']) . '</td><td>' . e($r['loan_no']) . '</td><td>' . e($r['full_name']) . '</td><td>' . e($r['method']) . '</td><td>' . e((string)$r['reference']) . '</td><td class="r">' . num($r['amount']) . '</td></tr>';
+        echo '<tr><th colspan="5">Total</th><th class="r">' . num((int)$ds['total']['amount']) . '</th></tr></table>' . sigs(['Prepared by', 'Checked by']) . '</div>';
+        doc_foot();
+        break;
+    }
     case 'payoff': {
         require_perm('loan.view');
         $l = Loans::get($id);

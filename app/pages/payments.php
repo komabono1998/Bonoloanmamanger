@@ -37,7 +37,7 @@ if ($a === 'refund_credit') {
 $tab = get('tab', 'receive');
 page_head('Payments & collections');
 $pendingReq = (int)val("SELECT COUNT(*) FROM approval_requests WHERE type = 'payment_reversal' AND status = 'Pending' AND " . branch_scope('branch_id'));
-tabs(['receive' => 'Receive payment', 'history' => 'Payment history', 'requests' => 'Reversal requests' . ($pendingReq ? " ($pendingReq)" : ''), 'credits' => 'Customer credits'], $tab);
+tabs(['receive' => 'Receive payment', 'history' => 'Payment history', 'daily' => 'Daily summary', 'outstanding' => 'Outstanding repayments', 'requests' => 'Reversal requests' . ($pendingReq ? " ($pendingReq)" : ''), 'credits' => 'Customer credits'], $tab);
 
 if ($tab === 'receive') {
     $mine = Cash::mySession();
@@ -57,17 +57,28 @@ if ($tab === 'receive') {
             echo '<div class="calc"><table><tr><td>Outstanding principal</td><td>' . num($b['principal']) . '</td></tr><tr><td>Outstanding interest</td><td>' . num($b['interest']) . '</td></tr>'
                 . '<tr><td>Penalties</td><td>' . num($b['penalty']) . '</td></tr><tr><td>Fees</td><td>' . num($b['fee']) . '</td></tr><tr class="tot"><td>Amount due now (total outstanding)</td><td>' . num($b['total']) . '</td></tr></table></div>'
                 . '<p class="muted" style="margin-top:.6rem">Due date ' . e(fmt_date($l['due_date'])) . ' · allocation order: ' . e(implode(' → ', Payments::allocationOrder())) . '</p>'
-                . '<p>' . btn('Loan file', url('loan', ['id' => $loanId]), 'sm') . ' ' . btn('Statement', url('print', ['doc' => 'statement', 'id' => $loanId]), 'sm') . '</p></div>';
+                . '<p>' . btn('Loan file', url('loan', ['id' => $loanId]), 'sm') . ' ' . btn('Statement', url('print', ['doc' => 'statement', 'id' => $loanId]), 'sm') . '</p>';
+            $po = LoanAccounts::payoff(Loans::get($loanId));
+            echo '<div class="notice info"><b>Early repayment:</b> paying <b>' . ugx($po['total']) . '</b> in full closes the loan today. <button type="button" class="btn sm" data-fill="' . (int)$po['total'] . '">Use this amount</button>'
+                . ($po['rebate'] > 0 ? '<br>The interest not yet earned (' . ugx($po['rebate']) . ') can be rebated by a manager (Loan file → Account &amp; restructuring); the settlement figure then falls to ' . ugx($po['settle']) . '.' : '')
+                . ' ' . btn('Settlement quote', url('print', ['doc' => 'payoff', 'id' => $loanId]), 'sm') . '</div></div>';
             echo '<div class="card"><h2>Record payment</h2>';
             if (!can('payment.record')) { echo '<p class="muted">Payments are recorded by cashiers with collection rights. You can view the balances and history of this loan here.</p></div></div>'; } else {
             form_open(url('payments', ['a' => 'pay', 'loan_id' => $loanId]), ['attrs' => 'style="grid-template-columns:1fr 1fr"']);
             echo token_field();
             field('loan_id', '', ['type' => 'hidden', 'value' => $loanId]);
-            field('amount', 'Amount received (UGX)', ['type' => 'money', 'required' => true, 'attrs' => 'id="pay-amount" data-due="' . (int)$b['total'] . '" autofocus', 'help' => 'Partial payments are allowed.']);
+            field('amount', 'Amount received (UGX)', ['type' => 'money', 'required' => true, 'attrs' => 'id="pay-amount" data-due="' . (int)$b['total'] . '" data-alloc="' . e(json_encode(['order' => Payments::allocationOrder(), 'bal' => ['penalty' => (int)$b['penalty'], 'fee' => (int)$b['fee'], 'interest' => (int)$b['interest'], 'principal' => (int)$b['principal']]])) . '" autofocus', 'help' => 'Partial payments are allowed.']);
             field('method', 'Payment method', ['type' => 'select', 'options' => array_combine(Payments::METHODS, Payments::METHODS)]);
             field('reference', 'Transaction reference', ['help' => 'Required for bank / mobile money.']);
             field('remarks', 'Remarks');
-            echo '<div class="full" id="pay-note" style="grid-column:1/-1;font-weight:600"></div>';
+            echo '<h3 class="full">Bank or mobile-money payment <small class="muted">(optional details)</small></h3>';
+            $accOpts = [];
+            foreach (rows("SELECT id, name, type FROM cash_accounts WHERE branch_id = ? AND type IN ('bank','mobile') AND active = 1 ORDER BY type, name", [$l['branch_id']]) as $ac) $accOpts[$ac['id']] = $ac['name'] . ' (' . ($ac['type'] === 'bank' ? 'bank' : 'mobile money') . ')';
+            field('account_id', 'Money received into', ['type' => 'select', 'options' => $accOpts, 'blank' => 'Default account for the method', 'span' => 2]);
+            field('channel', 'Mobile-money network or bank', ['placeholder' => 'e.g. MTN MoMo, Airtel Money, Stanbic Bank']);
+            field('payer_name', 'Paid by', ['value' => $l['client_name']]);
+            field('payer_account', 'Mobile number or account the client paid from', ['value' => $l['client_phone'], 'span' => 2]);
+            echo '<div class="full" id="pay-note" style="grid-column:1/-1;font-weight:600"></div><div class="full" id="pay-alloc" style="grid-column:1/-1" class="muted"></div>';
             if (can('credit.manage')) field('excess_mode', 'Record any excess as customer credit', ['type' => 'checkbox', 'value' => '', 'span' => 2, 'attrs' => 'data-check-values="credit|reject"']);
             echo '<div class="form-actions">'; submit_btn('Post payment & issue receipt', 'primary', 'data-confirm="Post this payment? A receipt will be issued."'); echo '</div>';
             form_close();
@@ -124,6 +135,39 @@ if ($tab === 'history') {
         'cashier' => 'Cashier', 'status' => ['Status', 'badge'],
         'act' => ['', fn($r) => $r['status'] === 'Posted' && (can('payment.reverse') || can('payment.reverse.request')) ? '<form method="post" action="' . e(url('payments', ['a' => 'reverse'])) . '" data-confirm="' . (Payments::independentApprovalRequired() ? 'Submit a reversal request for independent approval?' : 'Reverse this payment? The receipt will be voided and balances restored.') . '" style="display:flex;gap:.3rem">' . csrf_field() . '<input type="hidden" name="payment_id" value="' . (int)$r['id'] . '"><input type="text" name="reason" required placeholder="reason" style="width:130px"><button class="btn sm danger">' . (Payments::independentApprovalRequired() ? 'Request reversal' : 'Reverse') . '</button></form>' : e($r['reversal_reason'] ?? '')]],
         $ps, ['link' => fn($r) => url('receipts', ['a' => 'view', 'id' => $r['id']]), 'empty' => 'No payments in this range.', 'totals' => ['amount']]);
+}
+
+if ($tab === 'daily') {
+    $day = is_date(get('date')) ? get('date') : reporting_date();
+    $ds = Payments::dailySummary($day);
+    echo '<div class="card"><div class="card-h"><h2>Daily repayment summary</h2><span>' . btn('Print', url('print', ['doc' => 'dailyrepayments', 'date' => $day]), 'sm') . '</span></div>';
+    filter_bar(['date' => ['label' => 'Business date', 'type' => 'date']], ['date' => $day], 'payments', ['tab' => 'daily']);
+    $rate = $ds['due'] > 0 ? round((int)$ds['total']['amount'] / $ds['due'] * 100) . '%' : '—';
+    echo '<div class="kpis">' . kpi('Repayments received', ugx((int)$ds['total']['amount']), num((int)$ds['total']['n']) . ' receipt(s)', 'ok') . kpi('Instalments due that day', ugx($ds['due']), 'on the repayment schedules')
+        . kpi('Received against due', $rate, 'includes payments on other dates\' arrears') . kpi('Reversed that day', ugx((int)$ds['reversed']['amount']), num((int)$ds['reversed']['n']) . ' payment(s)', (int)$ds['reversed']['n'] ? 'bad' : '') . '</div>';
+    $lab = ['penalty' => 'Penalties', 'fee' => 'Fees', 'interest' => 'Interest', 'principal' => 'Principal', 'credit' => 'Held as customer credit'];
+    echo '<div class="grid g2"><div><h3>By payment method</h3>';
+    data_table(['method' => 'Method', 'n' => ['Receipts', 'num'], 'amount' => ['Amount', 'money']], $ds['by_method'], ['class' => 'nofilter', 'empty' => 'No repayments on this date.', 'totals' => ['n', 'amount']]);
+    echo '<h3>By cashier</h3>';
+    data_table(['full_name' => 'Cashier', 'n' => ['Receipts', 'num'], 'amount' => ['Amount', 'money']], $ds['by_cashier'], ['class' => 'nofilter', 'empty' => 'No repayments on this date.']);
+    echo '</div><div><h3>What the money paid off</h3>';
+    data_table(['label' => 'Component', 'amount' => ['Amount', 'money']], array_map(fn($r) => ['label' => $lab[$r['component']] ?? $r['component'], 'amount' => $r['amount']], $ds['by_component']), ['class' => 'nofilter', 'empty' => 'Nothing allocated.', 'totals' => ['amount']]);
+    echo '</div></div><h3>Receipts of the day</h3>';
+    data_table(['receipt_no' => 'Receipt', 'loan_no' => 'Loan', 'full_name' => 'Client', 'amount' => ['Amount', 'money'], 'method' => 'Method', 'reference' => 'Reference', 'cashier' => 'Cashier'], $ds['list'], ['class' => 'nofilter', 'empty' => 'No repayments on this date.', 'totals' => ['amount']]);
+    echo '</div>';
+}
+
+if ($tab === 'outstanding') {
+    $os = Payments::outstanding();
+    $by = fn(string $b) => array_values(array_filter($os, fn($r) => $r['bucket'] === $b));
+    $sum = fn(array $rows, string $k) => array_sum(array_column($rows, $k));
+    echo '<div class="kpis">' . kpi('Overdue', ugx($sum($by('Overdue'), 'overdue_amount')), count($by('Overdue')) . ' loan(s)', $by('Overdue') ? 'bad' : '') . kpi('Due today', ugx($sum($by('Due today'), 'next_amount')), count($by('Due today')) . ' loan(s)', $by('Due today') ? 'warn' : '')
+        . kpi('Due in the next 7 days', ugx($sum($by('Due this week'), 'next_amount')), count($by('Due this week')) . ' loan(s)') . kpi('Total still to collect', ugx($sum($os, 'total_out')), count($os) . ' open loan(s)') . '</div>';
+    echo '<div class="card"><h2>Outstanding repayments</h2><p class="muted">Every open loan with what is owed now and the next instalment, the most urgent first. Click a loan to receive a payment.</p>';
+    usort($os, fn($a, $b) => [$a['bucket'] === 'Overdue' ? 0 : ($a['bucket'] === 'Due today' ? 1 : ($a['bucket'] === 'Due this week' ? 2 : 3)), $a['next_date'] ?? '9999'] <=> [$b['bucket'] === 'Overdue' ? 0 : ($b['bucket'] === 'Due today' ? 1 : ($b['bucket'] === 'Due this week' ? 2 : 3)), $b['next_date'] ?? '9999']);
+    data_table(['bucket' => ['When', 'badge'], 'account_no' => 'Account', 'full_name' => 'Client', 'phone' => 'Phone', 'overdue_amount' => ['Overdue now', 'money'], 'days' => ['Days late', 'num'], 'next_date' => ['Next instalment', 'date'], 'next_amount' => ['Amount', 'money'], 'total_out' => ['Total owed', 'money']],
+        $os, ['class' => 'nofilter', 'empty' => 'No open loans.', 'link' => fn($r) => url('payments', ['loan_id' => $r['id']])]);
+    echo '</div>';
 }
 
 if ($tab === 'credits') {

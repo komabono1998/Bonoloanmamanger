@@ -119,12 +119,28 @@
   }
 
   // ---- payment preview (allocation shown before posting)
-  var pay = document.getElementById('pay-amount');
+  var pay = document.querySelector('input[data-due]');   // the field's own id wins over a second id attribute, so find it by its data
   if (pay) {
+    var allocBox = document.getElementById('pay-alloc'), alloc = null;
+    try { alloc = JSON.parse(pay.dataset.alloc || 'null'); } catch (e) { alloc = null; }
+    var names = { penalty: 'Penalty', fee: 'Fees', interest: 'Interest', principal: 'Principal' };
+    function showAlloc(v) {
+      if (!allocBox || !alloc) return;
+      var left = v, parts = [];
+      alloc.order.forEach(function (c) { var take = Math.min(left, alloc.bal[c] || 0); if (take > 0) { parts.push(names[c] + ' ' + take.toLocaleString('en-US')); left -= take; } });
+      allocBox.textContent = v > 0 && parts.length ? 'This payment will clear, in order: ' + parts.join(' \u2192 ') + (left > 0 ? ' \u00b7 excess ' + left.toLocaleString('en-US') : '') : '';
+    }
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-fill]') : null;
+      if (!b) return;
+      pay.value = Number(b.getAttribute('data-fill')).toLocaleString('en-US');
+      pay.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     pay.addEventListener('input', function () {
       var due = parseFloat(pay.dataset.due || '0');
       var v = parseFloat(pay.value.replace(/,/g, '')) || 0;
       var note = document.getElementById('pay-note');
+      showAlloc(v);
       if (!note) return;
       if (v > due) { note.textContent = 'Exceeds outstanding by ' + (v - due).toLocaleString('en-US') + ' — tick “record excess as customer credit” (requires authorization) or reduce the amount.'; note.style.color = 'var(--bad)'; }
       else if (v === due && v > 0) { note.textContent = 'Full settlement — the loan will close automatically.'; note.style.color = 'var(--ok)'; }
