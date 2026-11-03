@@ -17,7 +17,9 @@ $GROUPS = [
         'business_address' => ['Street / address', 'text'], 'business_city' => ['Town / district', 'text'], 'business_country' => ['Country', 'text'],
         'business_phone' => ['Telephone', 'text'], 'business_phone2' => ['Alternative telephone', 'text'], 'business_email' => ['Email', 'text'], 'business_website' => ['Website', 'text'],
         'brand_color' => ['Brand colour', 'color', 'Colours the whole interface (menu, buttons, charts) and the letterhead line on documents.'],
-        'currency' => ['Currency', 'text', 'Display label only (amounts are whole UGX).'], 'receipt_footer' => ['Receipt / document footer', 'text'],
+        'currency' => ['Currency code', 'text', 'Three letters, for example UGX. Shown on every amount. Amounts are kept in whole units of this currency.'],
+        'financial_year_start' => ['Financial year starts in', 'select', [1 => 'January', 2 => 'February', 3 => 'March', 4 => 'April', 5 => 'May', 6 => 'June', 7 => 'July', 8 => 'August', 9 => 'September', 10 => 'October', 11 => 'November', 12 => 'December'], 'Drives the "This financial year" and "Last financial year" report periods.'],
+        'receipt_title' => ['Receipt heading', 'text', 'Printed at the top of every receipt, for example PAYMENT RECEIPT.'], 'receipt_footer' => ['Receipt / document footer', 'text'],
         'receipt_paper' => ['Receipt paper size', 'select', ['A4' => 'A4', '80mm' => '80 mm roll']],
     ]],
     'numbering' => ['Numbering', 'settings.manage', [
@@ -145,6 +147,8 @@ if ($a === 'save') post_action(function () use ($GROUPS, $tab) {
             if ($key === 'business_website') $v = preg_replace('~^https?://~i', '', $v);
             if ($key === 'business_name') must($v !== '', 'Institution name is required.');
             if ($key === 'session_timeout_min') must((int)$v >= 1 && (int)$v <= 480, 'Session timeout must be between 1 and 480 minutes.');
+            if ($key === 'currency') { $v = strtoupper(trim($v)); must(preg_match('/^[A-Z]{3}$/', $v) === 1, 'The currency code is three letters, for example UGX.'); }
+            if ($key === 'receipt_title') must($v !== '' && mb_strlen($v) <= 40, 'The receipt heading is required (up to 40 characters).');
             if ($key === 'password_history') must((int)$v >= 0 && (int)$v <= 24, 'Password history must be between 0 and 24.');
             if ($key === 'lockout_attempts') must((int)$v >= 3 && (int)$v <= 20, 'Failed sign-ins before locking must be between 3 and 20.');
             if ($key === 'lockout_minutes') must((int)$v >= 1 && (int)$v <= 1440, 'Lock time must be between 1 and 1440 minutes.');

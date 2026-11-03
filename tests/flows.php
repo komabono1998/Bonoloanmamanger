@@ -487,6 +487,30 @@ $lo = $W['flo' . $sfx];
 $lo->get($lo->url('trace', ['check' => 1]));
 step('a Loan Officer cannot run the integrity check', !str_contains($lo->body, 'The chain is intact'));
 
+// ================================================================= configuration and branches on screen
+echo "\n== Configuration and branch management\n";
+$admin->get($admin->url('database'));
+step('the administrator sees the database management page', $admin->code === 200 && str_contains($admin->body, 'Protection rules') && str_contains($admin->body, 'Schema versions'), info($admin));
+$admin->submit('a=check');
+step('the database integrity check passes and is audited', flashOk($admin, 'integrity check'), info($admin));
+$admin->get($admin->url('activity'));
+step('system activity monitoring shows sign-ins and the busiest modules', $admin->code === 200 && str_contains($admin->body, 'Busiest modules') && str_contains($admin->body, 'Failed sign-ins'), info($admin));
+$admin->get($admin->url('branchperf'));
+step('the branch comparison lists every branch with portfolio and collections', $admin->code === 200 && str_contains($admin->body, 'Gulu') && str_contains($admin->body, 'Outstanding'), info($admin));
+$admin->get($admin->url('branchperf', ['tab' => 'monitor']));
+step('the head-office monitor shows each branch business date and End of Day status', str_contains($admin->body, 'Every branch at a glance') && str_contains($admin->body, 'Business date'), info($admin));
+$admin->get($admin->url('branchperf', ['tab' => 'transfers']));
+step('the inter-branch transfer register opens', $admin->code === 200 && str_contains($admin->body, 'Money moved between branches'), info($admin));
+$admin->get($admin->url('branchperf', ['tab' => 'move']));
+step('the administrator can move a client between branches', $admin->code === 200 && str_contains($admin->body, 'Move a client to another branch'), info($admin));
+$bmc = $W['fbm' . $sfx];
+$bmc->get($bmc->url('branchperf'));
+step('a Branch Manager sees only their own branch in the comparison', $bmc->code === 200 && str_contains($bmc->body, 'Gulu') && !str_contains($bmc->body, 'Kampala Main</td>'), info($bmc));
+$bmc->get($bmc->url('branchperf', ['tab' => 'move']));
+step('a Branch Manager cannot open the move-a-client form', !str_contains($bmc->body, 'Move a client to another branch'));
+$loc = $W['flo' . $sfx];
+foreach (['database', 'activity', 'branchperf'] as $pg) { $loc->get($loc->url($pg)); step("a Loan Officer is refused the $pg page", $loc->code === 403, 'status ' . $loc->code); }
+
 echo "\n== Summary\n";
 echo "Passed: $pass   Failed: $fail\n";
 if ($failures) echo "Failures:\n - " . implode("\n - ", $failures) . "\n";

@@ -7,7 +7,7 @@
 final class ReportRun
 {
     public const PRESETS = ['today' => 'Today', 'yesterday' => 'Yesterday', 'week' => 'This week', 'last7' => 'Last 7 days', 'month' => 'This month', 'lastmonth' => 'Last month',
-        'last30' => 'Last 30 days', 'quarter' => 'This quarter', 'last90' => 'Last 90 days', 'year' => 'This year'];
+        'last30' => 'Last 30 days', 'quarter' => 'This quarter', 'last90' => 'Last 90 days', 'year' => 'This year', 'fyear' => 'This financial year', 'lastfyear' => 'Last financial year'];
     public const FORMATS = ['pdf' => ['PDF', 'file'], 'xlsx' => ['Excel (.xlsx)', 'bar'], 'xls' => ['Excel 97-2003 (.xls)', 'bar'], 'csv' => ['CSV', 'layers'], 'doc' => ['Word', 'clipboard'], 'json' => ['JSON (data)', 'hash']];
     private const AMOUNT_COLS = ['total_out', 'amount', 'approved_principal', 'principal_out', 'total', 'net_amount', 'amount_requested', 'principal', 'balance'];
 
@@ -25,6 +25,8 @@ final class ReportRun
             'quarter' => [date('Y-m-d', mktime(0, 0, 0, (int)floor((date('n', $t) - 1) / 3) * 3 + 1, 1, (int)date('Y', $t))), $asOf],
             'last90' => [date('Y-m-d', strtotime('-89 days', $t)), $asOf],
             'year' => [date('Y-01-01', $t), $asOf],
+            'fyear' => [financial_year($asOf)['start'], $asOf],
+            'lastfyear' => (function () use ($asOf) { $f = financial_year(date('Y-m-d', strtotime(financial_year($asOf)['start'] . ' -1 day'))); return [$f['start'], $f['end']]; })(),
             default => null,
         };
     }

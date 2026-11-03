@@ -14,7 +14,26 @@ function num($n): string
 function ugx($n): string
 {
     $n = (int)$n;
-    return ($n < 0 ? '-' : '') . 'UGX ' . number_format(abs($n));
+    return ($n < 0 ? '-' : '') . currency_code() . ' ' . number_format(abs($n));
+}
+
+/** The currency code shown on amounts (Settings -> Institution profile). UGX unless changed. */
+function currency_code(): string
+{
+    static $c = null;
+    if ($c === null || PHP_SAPI === 'cli') { $v = strtoupper(trim((string)setting('currency'))); $c = preg_match('/^[A-Z]{3}$/', $v) ? $v : 'UGX'; }
+    return $c;
+}
+
+/** The financial year that contains a date: [start, end, label]. It starts on the 1st of the month set in Settings (January by default). */
+function financial_year(string $date): array
+{
+    $m = setting_int('financial_year_start'); if ($m < 1 || $m > 12) $m = 1;
+    $y = (int)substr($date, 0, 4); $mo = (int)substr($date, 5, 2);
+    $sy = $mo >= $m ? $y : $y - 1;
+    $start = sprintf('%04d-%02d-01', $sy, $m);
+    $end = date('Y-m-t', strtotime($start . ' +11 months'));
+    return ['start' => $start, 'end' => $end, 'label' => $m === 1 ? 'FY ' . $sy : 'FY ' . $sy . '/' . substr((string)($sy + 1), 2)];
 }
 
 /** Parse a user-entered money value into whole UGX. */

@@ -155,6 +155,8 @@ final class CashBook
             }
             audit($approve ? 'Transfer authorized and posted' : 'Transfer rejected', 'Cashier', 'cash_transfer_request', $id, null, ugx($r['amount']), $note);
         });
+        if ($approve && (int)$a['branch_id'] !== (int)$b['branch_id'])
+            Notify::staff('till.use|till.reconcile', (int)$b['branch_id'], 'cash', 'Money received from another branch', ugx((int)$r['amount']) . ' was transferred from ' . branch_row((int)$a['branch_id'])['name'] . ' into ' . $b['name'] . '.', ['branchperf', ['tab' => 'transfers']], 'cash_transfer_request', $id, 'xfer-in:' . $id);
     }
 
     // ---------------------------------------------------------------- shortages and excess

@@ -5,7 +5,7 @@ $small = setting('receipt_paper') === '80mm';
 <div class="doc<?= $small ? ' receipt80' : '' ?><?= $r['receipt_status'] === 'Void' ? ' voided' : '' ?>">
   <?php if ($isCopy): ?><div class="copy">COPY</div><?php endif; ?>
   <?= letterhead() ?>
-  <h2 style="text-align:center;border:0">PAYMENT RECEIPT</h2>
+  <h2 style="text-align:center;border:0"><?= e(setting('receipt_title') ?: 'PAYMENT RECEIPT') ?></h2>
   <div class="kv2">
     <div><b>Receipt No.</b> <?= e($r['receipt_no']) ?></div>
     <div><b>Date</b> <?= e(fmt_date($r['business_date'])) ?> <small>(posted <?= e(fmt_dt($r['created_at'])) ?>)</small></div>

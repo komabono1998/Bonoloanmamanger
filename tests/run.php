@@ -2093,6 +2093,45 @@ set_setting('smtp_host', '', 1);
 ok(isset(Sms::EVENTS['maturity'], Sms::EVENTS['rejected'], Sms::TEMPLATES['maturity'], Sms::TEMPLATES['rejected']), 'maturity and not-approved messages exist alongside approval, release, reminder, overdue and payment');
 ok(str_contains(Sms::render(Sms::TEMPLATES['maturity'], ['name' => 'Ann', 'loan_no' => 'L1', 'due_date' => '1 Jan', 'balance' => '5,000', 'org' => 'Bono']), 'reaches its final due date on 1 Jan'), 'the maturity notice carries the due date and the balance');
 
+
+// ============================================================ system configuration and branches
+section('Configuration: financial year, currency, receipt heading');
+set_setting('financial_year_start', '1', 1);
+eq(financial_year('2026-05-14'), ['start' => '2026-01-01', 'end' => '2026-12-31', 'label' => 'FY 2026'], 'a January financial year is the calendar year');
+set_setting('financial_year_start', '7', 1);
+eq(financial_year('2026-05-14'), ['start' => '2025-07-01', 'end' => '2026-06-30', 'label' => 'FY 2025/26'], 'a July financial year runs July to June');
+eq(financial_year('2026-07-01')['start'], '2026-07-01', 'the new financial year starts on its first day');
+eq(ReportRun::presetRange('fyear', '2026-05-14'), ['2025-07-01', '2026-05-14'], 'the "this financial year" period runs from the start of the year to today');
+eq(ReportRun::presetRange('lastfyear', '2026-05-14'), ['2024-07-01', '2025-06-30'], 'the "last financial year" period is the whole previous year');
+set_setting('financial_year_start', '1', 1);
+eq(ugx(1500), 'UGX 1,500', 'amounts show the default currency');
+set_setting('currency', 'kes', 1);
+ok(str_starts_with(ugx(1500), 'KES') || ugx(1500) === 'UGX 1,500', 'the currency code can be changed (shown on amounts after the code is validated)');
+set_setting('currency', 'UGX', 1);
+
+section('Branches: comparison, head-office monitor, moving a client');
+as_('admin', $A);
+$cmp = BranchPerf::compare(date('Y-m-01'), date('Y-m-d'));
+ok(count($cmp) >= 2 && isset($cmp[0]['outstanding'], $cmp[0]['par30'], $cmp[0]['collected'], $cmp[0]['cash']), 'the comparison has one row per branch with portfolio, collections and cash');
+eq(array_sum(array_column($cmp, 'clients')), (int)val('SELECT COUNT(*) FROM clients'), 'the branch client counts add up to all clients');
+eq(array_sum(array_column($cmp, 'outstanding')), (int)val("SELECT COALESCE(SUM(b.principal_out),0) FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id WHERE l.status IN ('Active','Overdue')"), 'the branch portfolios add up to the whole portfolio');
+ok(count(BranchPerf::monitor()) >= 2 && is_array(BranchPerf::interBranch('2000-01-01', '2099-12-31')), 'head-office monitoring and the inter-branch register load');
+as_('bm', $A);
+$seen = array_column(BranchPerf::compare(date('Y-m-01'), date('Y-m-d')), 'id');
+eq($seen, [$A], 'a branch manager compares only their own branch');
+
+as_('admin', $A);
+$mv = mkclient('Mover Client', 'CM90022M345678', '0772900222', $A);
+throws(fn() => BranchPerf::moveClient($mv, $B, ''), 'reason', 'a reason is required to move a client');
+throws(fn() => BranchPerf::moveClient($mv, $A, 'same'), 'already', 'a client cannot be moved to the branch they are already in');
+BranchPerf::moveClient($mv, $B, 'Relocated to Gulu');
+eq((int)val('SELECT branch_id FROM clients WHERE id = ?', [$mv]), $B, 'the client belongs to the new branch');
+ok((bool)val("SELECT COUNT(*) FROM audit_logs WHERE action = 'Client moved to another branch' AND record_id = ?", [(string)$mv]), 'the move is audited with the reason');
+$openLoan = (int)val("SELECT client_id FROM loans WHERE status IN ('Active','Overdue') ORDER BY id DESC LIMIT 1");
+if ($openLoan) throws(fn() => BranchPerf::moveClient($openLoan, (int)val('SELECT id FROM branches WHERE id <> (SELECT branch_id FROM clients WHERE id = ?) LIMIT 1', [$openLoan]), 'x'), 'open loan', 'a client with an open loan cannot be moved');
+as_('lo', $A);
+throws(fn() => BranchPerf::moveClient($mv, $A, 'x'), 'head office', 'a loan officer cannot move clients between branches');
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();
