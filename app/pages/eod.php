@@ -5,6 +5,11 @@ if ((int)get('branch') && in_array((int)get('branch'), accessible_branch_ids(), 
 $bd = current_bd();
 
 if (Eod::adminMode() && in_array($a, ['submit', 'approve', 'return'], true)) { flash('warn', Eod::ADMIN_MSG); redirect(url('eod')); }
+if ($a === 'verify') post_action(function () use ($bd) {
+    must($bd !== null, 'No business day is open.');
+    $r = EodChecks::verify($bd, clean(post('note')));
+    return 'Thank you: ' . $r['count'] . ' repayment(s) totalling ' . ugx($r['total']) . ' on your loans are confirmed.';
+});
 if ($a === 'open') post_action(function () {
     Eod::openDay(post('date'), (bool)post('allow_nonworking'));
     return 'Business day ' . fmt_date(post('date')) . ' is open.';
@@ -49,6 +54,11 @@ if ($viewDate && is_date($viewDate) && $viewDate !== $bd) {
     if ($recs) { $sum = json_decode($recs[0]['summary_json'], true); echo '<h2>Snapshot (latest version)</h2>'; require BASE_PATH . '/app/views/eod_summary.php'; }
     $rq = rows('SELECT q.*, u.full_name AS req, d.full_name AS dec FROM eod_reopen_requests q JOIN users u ON u.id = q.requested_by LEFT JOIN users d ON d.id = q.decided_by WHERE q.branch_id = ? AND q.business_date = ? ORDER BY q.id', [branch_id(), $viewDate]);
     if ($rq) { echo '<div class="card"><h2>Reopen history</h2>'; data_table(['requested_at' => ['Requested', 'dt'], 'req' => 'By', 'reason' => 'Reason', 'status' => ['Status', 'badge'], 'dec' => 'Decided by', 'decision_notes' => 'Notes'], $rq, ['class' => 'nofilter']); echo '</div>'; }
+    if (can('eod.view')) {
+        echo '<div class="card"><div class="card-h"><h2>Execution log for ' . e(fmt_date(get('date'))) . '</h2>' . ($recs ? btn('Daily report', url('print', ['doc' => 'eod', 'date' => get('date')]), 'sm') : '') . '</div>';
+        data_table(['started_at' => ['Started', 'dt'], 'phase' => ['Step', fn($r) => e(Eod::PHASES[$r['phase']] ?? $r['phase'])], 'status' => ['Result', 'badge'], 'message' => 'Message', 'duration_ms' => ['Time (ms)', 'num'], 'full_name' => 'Run by'], EodChecks::log(branch_id(), get('date')), ['class' => 'nofilter', 'empty' => 'No steps were logged for this date.']);
+        echo '</div>';
+    }
     return;
 }
 
@@ -129,6 +139,20 @@ if (!$bd) {
         field('notes', 'Notes for the manager', ['type' => 'textarea']); echo '<div class="form-actions"><button class="btn primary" ' . ($blk ? 'disabled' : '') . '>Submit End-of-Day</button></div>'; form_close(); echo '</div>';
     }
 
+    // loan officers confirm the repayment records of their own loans
+    $mineN = (int)val("SELECT COUNT(*) FROM payments p JOIN loans l ON l.id = p.loan_id WHERE p.branch_id = ? AND p.business_date = ? AND p.status = 'Posted' AND l.officer_id = ?", [branch_id(), $bd, uid()]);
+    if ($mineN > 0 && can_any('loan.create|portfolio.view')) {
+        $done = (bool)val('SELECT COUNT(*) FROM eod_verifications WHERE branch_id = ? AND business_date = ? AND user_id = ?', [branch_id(), $bd, uid()]);
+        echo '<div class="card"><h2>Verify today\'s repayment records</h2>';
+        if ($done) echo '<div class="notice ok">You have confirmed the ' . $mineN . ' repayment(s) on your loans today.</div>';
+        else {
+            echo '<p class="muted">' . $mineN . ' repayment(s) were received on your loans today. Check them against your records and confirm' . (setting('eod_officer_verification') === '1' ? ' (End of Day cannot close until every officer has confirmed)' : '') . '.</p>';
+            form_open(url('eod', ['a' => 'verify']), ['attrs' => 'style="grid-template-columns:1fr auto;align-items:end"']);
+            field('note', 'Note (optional)');
+            echo '<div class="form-actions">'; submit_btn('I have verified them'); echo '</div>'; form_close();
+        }
+        echo '</div>';
+    }
     $exc = Eod::exceptions($bd);
     echo '<div class="card"><h2>Exceptions & items for review</h2>';
     data_table(['type' => 'Type', 'ref' => 'Reference', 'detail' => 'Detail'], $exc, ['class' => 'nofilter', 'empty' => 'No exceptions.']);
@@ -136,6 +160,14 @@ if (!$bd) {
     echo '<h2 style="margin:1.2rem 0 .6rem">Live summary for ' . e(fmt_date($bd)) . '</h2>';
     $sum = Eod::summary($bd);
     require BASE_PATH . '/app/views/eod_summary.php';
+}
+
+// ---------------------------------------------------------------- execution log of the chosen day
+$logDate = is_date(get('date')) ? get('date') : ($bd ?: (string)val('SELECT MAX(business_date) FROM business_days WHERE branch_id = ?', [branch_id()]));
+if ($logDate && can('eod.view')) {
+    echo '<div class="card"><div class="card-h"><h2>Execution log for ' . e(fmt_date($logDate)) . '</h2>' . (val('SELECT COUNT(*) FROM eod_records WHERE branch_id = ? AND business_date = ?', [branch_id(), $logDate]) ? btn('Daily report', url('print', ['doc' => 'eod', 'date' => $logDate]), 'sm') : '') . '</div>';
+    data_table(['started_at' => ['Started', 'dt'], 'phase' => ['Step', fn($r) => e(Eod::PHASES[$r['phase']] ?? $r['phase'])], 'status' => ['Result', 'badge'], 'message' => 'Message', 'duration_ms' => ['Time (ms)', 'num'], 'full_name' => 'Run by'], EodChecks::log(branch_id(), $logDate), ['class' => 'nofilter', 'empty' => 'No steps have been run for this date yet.']);
+    echo '</div>';
 }
 
 // ---------------------------------------------------------------- history

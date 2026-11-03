@@ -37,6 +37,22 @@ function posting_date(?int $branch = null): string
     throw new AppError('No business day is open. An authorized user must start the business day first.');
 }
 
+/**
+ * Keeps dates typed into a transaction honest: nothing may be dated after the open business date, and nothing before it beyond the
+ * number of days the institution allows (none by default). A refused backdated entry is recorded in the audit trail.
+ */
+function guard_entry_date(string $date, int $branch, string $label, bool $allowFuture = false): void
+{
+    $bd = current_bd($branch);
+    if (!$bd) return;   // posting itself is refused when no day is open
+    $allowed = max(0, setting_int('backdate_days_allowed'));
+    if (!$allowFuture && $date > $bd) throw new AppError($label . ' cannot be after the open business date (' . fmt_date($bd) . ').');
+    if ($date < Calc::addDays($bd, -$allowed)) {
+        try { audit('Backdated entry refused', 'Security', 'business_day', $bd, null, $label . ' ' . $date, '', '', null, null, $branch); } catch (Throwable $e) {}
+        throw new AppError($label . ' (' . fmt_date($date) . ') is before the open business date (' . fmt_date($bd) . '). Entries cannot be backdated' . ($allowed ? ' by more than ' . $allowed . ' day(s)' : '') . '; ask a manager to reopen the day if a correction is needed.');
+    }
+}
+
 /** Working-day check using the branch calendar, then the institution calendar, then the weekday rule. */
 function is_working_day(string $date, ?int $branch = null): bool
 {
@@ -116,9 +132,24 @@ final class Eod
 
     /** The phases of the one-step End of Day, in order. The screen runs them one after the other and shows each as it completes. */
     public const PHASES = ['check' => 'Checking the branch is ready', 'backup' => 'Backing up the database', 'close' => 'Accruing penalties and closing the business date',
-        'ledger' => 'Posting the day to the general ledger', 'closing_backup' => 'Taking the closing backup', 'next' => 'Opening the next business day'];
+        'ledger' => 'Posting the day to the general ledger', 'report' => 'Generating the daily financial report', 'closing_backup' => 'Taking the closing backup', 'next' => 'Opening the next business day'];
 
+    /** Run one step of End of Day and keep a record of it: who ran it, when, how long it took and what it said (or why it failed). */
     public static function runPhase(string $phase, string $date, string $notes, int $branch): array
+    {
+        $t0 = microtime(true);
+        $logId = EodChecks::logStart($branch, $date, $phase);
+        try {
+            $r = self::runPhaseCore($phase, $date, $notes, $branch);
+            EodChecks::logEnd($logId, !empty($r['ok']) ? 'Done' : 'Failed', (string)($r['message'] ?? ''), $t0);
+            return $r;
+        } catch (Throwable $e) {
+            EodChecks::logEnd($logId, 'Failed', $e->getMessage(), $t0);
+            throw $e;
+        }
+    }
+
+    private static function runPhaseCore(string $phase, string $date, string $notes, int $branch): array
     {
         require_perm('eod.run');
         $br = branch_row($branch);
@@ -155,6 +186,11 @@ final class Eod
             case 'ledger':
                 $n = Gl::postPendingSafe($branch, $date);
                 return ['ok' => true, 'message' => $n ? $n . ' ledger journal(s) posted.' : 'The ledger is up to date.'];
+            case 'report':   // the day is locked and posted: freeze the figures the daily report is made from
+                $rec = self::latestRecord($date, $branch);
+                if ($rec) update('eod_records', ['summary_json' => json_encode(self::summary($date, $branch)), 'report_generated_at' => now()], 'id = :id', ['id' => $rec['id']]);
+                audit('Daily financial report generated', 'End of Day', 'business_day', $date, null, 'locked figures stored', '', '', null, null, $branch);
+                return ['ok' => true, 'message' => 'The daily financial report for ' . fmt_date($date) . ' is ready (Business-day history, Print).'];
             case 'closing_backup':
                 $rec = self::latestRecord($date, $branch);
                 $b = Backup::create('EOD', $date);
@@ -302,6 +338,7 @@ final class Eod
         $pend = (int)val("SELECT COUNT(*) FROM expenses WHERE branch_id = ? AND status IN ('Pending','Approved')", [$branch]);
         $items[] = ['ok' => $pend === 0, 'label' => 'No unpaid / unapproved expenses', 'detail' => $pend . ' pending (warning only)', 'blocking' => false];
         $unrec = (int)val("SELECT COUNT(*) FROM cashier_sessions WHERE branch_id = ? AND business_date = ? AND variance <> 0 AND status = 'Reconciled'", [$branch, $date]);
+        foreach (EodChecks::items($date, $branch) as $i) $items[] = $i;
         $items[] = ['ok' => $unrec === 0, 'label' => 'Cash variances', 'detail' => $unrec . ' reconciled session(s) carry a variance (reviewed by an independent approver)', 'blocking' => false];
         return $items;
     }
@@ -378,10 +415,12 @@ final class Eod
             'opening' => $cm('float', 1), 'collections' => $cm('collection', 1), 'disbursements' => $cm('disbursement', -1),
             'expenses' => $cm('expense', -1), 'transfers_in' => $cm('transfer', 1), 'transfers_out' => $cm('transfer', -1),
             'reversals_in' => $cm('reversal', 1), 'reversals_out' => $cm('reversal', -1),
+            'other_receipts' => $cm('adjustment', 1), 'other_payments' => $cm('adjustment', -1),
         ];
         $c = $s['cash'];
-        $s['cash']['expected'] = $c['opening'] + $c['collections'] + $c['transfers_in'] + $c['reversals_in']
-            - $c['disbursements'] - $c['expenses'] - $c['transfers_out'] - $c['reversals_out'];
+        $s['cash']['total_received'] = $c['collections'] + $c['other_receipts'] + $c['transfers_in'] + $c['reversals_in'];
+        $s['cash']['total_paid'] = $c['disbursements'] + $c['expenses'] + $c['transfers_out'] + $c['reversals_out'] + $c['other_payments'];
+        $s['cash']['expected'] = $c['opening'] + $s['cash']['total_received'] - $s['cash']['total_paid'];
         $cs = row("SELECT COALESCE(SUM(counted_cash),0) counted, COALESCE(SUM(variance),0) var, COUNT(*) n FROM cashier_sessions WHERE branch_id = ? AND business_date = ?", [$b, $d]);
         $s['cash']['actual'] = (int)$cs['counted'];
         $s['cash']['variance'] = (int)$cs['var'];

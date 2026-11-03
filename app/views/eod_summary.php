@@ -22,8 +22,9 @@ echo $t('D. Expenses',
     $row('Expenses paid', num($D['count'])) . $row('Cash expenses', ugx($D['cash'])) . $row('Non-cash expenses', ugx($D['noncash'])) . $cats . $row('Pending / unpaid expenses (now)', num($D['pending'])) . $row('Authorized (approver recorded)', num($D['authorized'])));
 ?>
 <?= $t('E. Cash movements (all tills)',
-    $row('Opening cash (floats)', ugx($E['opening'])) . $row('+ Cash collections', ugx($E['collections'])) . $row('+ Transfers in', ugx($E['transfers_in'])) . $row('+ Reversal receipts', ugx($E['reversals_in']))
-    . $row('− Cash disbursements', ugx($E['disbursements'])) . $row('− Cash expenses', ugx($E['expenses'])) . $row('− Transfers out', ugx($E['transfers_out'])) . $row('− Collection reversals', ugx($E['reversals_out']))
+    $row('Opening cash (floats)', ugx($E['opening'])) . $row('+ Cash collections', ugx($E['collections'])) . $row('+ Transfers in', ugx($E['transfers_in'])) . $row('+ Other cash receipts', ugx($E['other_receipts'] ?? 0)) . $row('+ Reversal receipts', ugx($E['reversals_in']))
+    . $row('− Cash disbursements', ugx($E['disbursements'])) . $row('− Cash expenses', ugx($E['expenses'])) . $row('− Transfers out', ugx($E['transfers_out'])) . $row('− Collection reversals', ugx($E['reversals_out'])) . $row('− Other cash payments', ugx($E['other_payments'] ?? 0))
+    . $row('Total cash received', ugx($E['total_received'] ?? 0), true) . $row('Total cash paid out', ugx($E['total_paid'] ?? 0), true)
     . $row('Expected closing cash', ugx($E['expected']), true) . $row('Actual counted cash (' . $E['sessions'] . ' session(s))', ugx($E['actual']), true)
     . $row('Cash variance (actual − expected)', '<span class="' . ($E['variance'] != 0 ? 'ico-bad' : 'ico-ok') . '">' . ugx($E['variance']) . '</span>', true)) ?>
 <?= $t('F. Loan portfolio changes',

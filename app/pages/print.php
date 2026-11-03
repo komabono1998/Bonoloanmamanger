@@ -225,6 +225,11 @@ switch ($doc) {
         echo '</table>';
         $exc = Eod::exceptions($date);
         if ($exc) { echo '<h2>Exceptions</h2><table><tr><th>Type</th><th>Reference</th><th>Detail</th></tr>'; foreach ($exc as $x) echo '<tr><td>' . e($x['type']) . '</td><td>' . e($x['ref']) . '</td><td>' . e($x['detail']) . '</td></tr>'; echo '</table>'; }
+        echo '<h2>Checks at closing</h2><table><tr><th>Check</th><th>Result</th></tr>';
+        foreach (EodChecks::items($date, branch_id()) as $ck) echo '<tr><td>' . e($ck['label']) . '</td><td>' . ($ck['ok'] ? 'OK' : 'ATTENTION') . ' · ' . e($ck['detail']) . '</td></tr>';
+        echo '</table><h2>Execution log</h2><table><tr><th>Started</th><th>Step</th><th>Result</th><th>Message</th><th>By</th></tr>';
+        foreach (EodChecks::log(branch_id(), $date) as $lg) echo '<tr><td>' . e(fmt_dt($lg['started_at'])) . '</td><td>' . e(Eod::PHASES[$lg['phase']] ?? $lg['phase']) . '</td><td>' . e($lg['status']) . '</td><td>' . e((string)$lg['message']) . '</td><td>' . e((string)$lg['full_name']) . '</td></tr>';
+        echo '</table>';
         echo sigs(['Prepared by (Cashier / Officer)', 'Approved by (Manager)', 'Date']) . '</div>';
         doc_foot();
         break;

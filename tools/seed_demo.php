@@ -32,6 +32,7 @@ if (!is_installed()) {
     install_system('Bono Loan Manager', 'System Administrator', 'admin', DEMO_PASSWORD, 'Kampala Main', 'KLA');
     echo "Installed. System Administrator: admin\n";
 }
+set_setting('backdate_days_allowed', '400', null, false);   // the demo history is dated in the past; a real installation keeps the default of 0
 $A = (int)val("SELECT id FROM branches WHERE code = 'KLA'") ?: (int)val('SELECT MIN(id) FROM branches');   // an existing installation keeps its own first branch
 $B = (int)val("SELECT id FROM branches WHERE code = 'GLU'") ?: create_branch('GLU', 'Gulu Branch', 'Gulu City');
 foreach ([$A, $B] as $__b) if (!val("SELECT COUNT(*) FROM cash_movements WHERE account_id = ? AND ref_type = 'account_funding'", [safe($__b)])) insert('cash_movements', ['branch_id' => $__b, 'account_id' => safe($__b), 'business_date' => '2026-01-01', 'created_at' => now(), 'direction' => 1, 'amount' => 100000000, 'category' => 'adjustment', 'method' => 'Cash', 'is_cash' => 0, 'ref_type' => 'account_funding', 'reference' => 'opening', 'description' => 'Opening balance (demo data)']);

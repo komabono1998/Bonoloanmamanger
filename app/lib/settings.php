@@ -27,6 +27,7 @@ function setting_defaults(): array
         'eod_pre_backup' => 'ask', 'eod_mode' => 'admin', 'temp_password_policy' => 'remind', 'temp_password_grace_days' => '7', 'eod_auto_open_next' => '1',
         'smtp_host' => '', 'smtp_port' => '587', 'smtp_security' => 'tls', 'smtp_user' => '', 'smtp_pass' => '', 'mail_from_email' => '', 'mail_from_name' => '',
         'currency' => 'UGX',
+        'eod_require_bank_recon' => '0', 'eod_block_pending_items' => '0', 'eod_officer_verification' => '0', 'backdate_days_allowed' => '0',
         'cashier_assignment_required' => '0',
         'account_prefix' => 'LA', 'refinance_allowed' => '0', 'writeoff_after_days' => '90', 'early_rebate_flat' => '0', 'max_restructures' => '3',
         'disb_authorization_required' => '0',

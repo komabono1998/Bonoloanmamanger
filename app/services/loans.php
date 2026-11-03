@@ -87,6 +87,7 @@ final class Loans
             'officer_comments' => trim($in['officer_comments'] ?? '') ?: null,
         ];
         must($data['purpose'] !== '', 'Loan purpose is required.');
+        if (!$id) guard_entry_date($data['application_date'], (int)$client['branch_id'], 'The application date');
         return tx(function () use ($id, $data, $client) {
             if ($id) {
                 $l = self::get($id);

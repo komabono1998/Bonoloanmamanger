@@ -6,6 +6,10 @@
  * Uses a throw-away database; never touches your real data.
  */
 $tmp = sys_get_temp_dir() . '/bono_test_' . getmypid();
+if (is_dir($tmp)) {   // a run that was interrupted earlier and had the same process number left its files behind: start clean
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tmp, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $f) $f->isDir() ? @rmdir($f->getPathname()) : @unlink($f->getPathname());
+    @rmdir($tmp);
+}
 @mkdir($tmp . '/backups', 0775, true);
 $driver = getenv('BONO_TEST_DRIVER') ?: 'sqlite';
 $pgDb = 'bono_test_' . getmypid();
@@ -125,6 +129,7 @@ section('Installation, roles and permission boundaries');
 migrate();
 seed_reference_data();
 set_setting('eod_mode', 'workflow', null, false);   // the two-person tests below; the one-step mode has its own section
+set_setting('backdate_days_allowed', '3650', null, false);   // these fixtures build history with old dates; the backdating rule has its own section
 $A = create_branch('KLA', 'Kampala Main');
 $B = create_branch('GLU', 'Gulu');
 fund_safe($A); fund_safe($B);
@@ -1706,6 +1711,57 @@ throws(fn() => CashBook::assign($U['lo'], $tomorrow, 0), 'cannot work a till', '
 throws(fn() => CashBook::assign($U['cash'], Calc::addDays($bdA, -3), 0), 'passed', 'a date that has passed cannot be assigned');
 CashBook::cancelAssignment($as);
 eq(val('SELECT status FROM cashier_assignments WHERE id = ?', [$as]), 'Cancelled', 'an assignment can be cancelled before it is used');
+
+// ============================================================ end of day: controls, verification, execution log, backdating
+section('End of Day: controls, officer verification, execution log and backdating');
+as_('admin', $A);
+$bdNow = current_bd($A);
+$labels = array_column(EodChecks::items($bdNow, $A), 'label');
+ok(in_array('Bank and mobile-money accounts reconciled to their statements', $labels, true) && in_array('Outstanding transactions reviewed', $labels, true) && in_array('Transactions fully posted (receipts, allocations, schedules, cash)', $labels, true), 'the checklist covers reconciliation, pending items and unposted transactions');
+$integrity = array_values(array_filter(EodChecks::items($bdNow, $A), fn($i) => str_starts_with($i['label'], 'Transactions fully posted')))[0];
+ok($integrity['ok'] === true && $integrity['blocking'] === true, 'every transaction of the day is complete (receipts, allocations, schedules, cash movements)');
+$sumE = Eod::summary($bdNow, $A)['cash'];
+eq($sumE['expected'], $sumE['opening'] + $sumE['total_received'] - $sumE['total_paid'], 'expected closing cash = opening + total cash received - total cash paid out');
+ok(array_key_exists('other_receipts', $sumE) && array_key_exists('other_payments', $sumE), 'other cash receipts and payments are part of the day\'s cash summary');
+
+set_setting('eod_officer_verification', '1', 1);
+$todo = EodChecks::unverified($bdNow, $A);
+ok(count($todo) >= 1, 'officers whose loans received repayments today must confirm them');
+$vItem = array_values(array_filter(EodChecks::items($bdNow, $A), fn($i) => str_starts_with($i['label'], 'Loan officers have verified')))[0];
+ok($vItem['ok'] === false && $vItem['blocking'] === true, 'unconfirmed repayment records block End of Day when the rule is on');
+$officer = (int)$todo[0]['id'];
+as_('cash', $A);
+throws(fn() => EodChecks::verify($bdNow, '', $A), 'no repayments on your loans', 'a cashier with no loans of their own has nothing to confirm');
+foreach ($todo as $t) {
+    $uname = (string)val('SELECT username FROM users WHERE id = ?', [$t['id']]);
+    login_as((int)$t['id']); set_branch_context($A);
+    EodChecks::verify($bdNow, 'Checked against the receipts', $A);
+    throws(fn() => EodChecks::verify($bdNow, '', $A), 'already confirmed', 'an officer confirms the day once');
+}
+$vItem = array_values(array_filter(EodChecks::items($bdNow, $A), fn($i) => str_starts_with($i['label'], 'Loan officers have verified')))[0];
+ok($vItem['ok'] === true, 'once every officer has confirmed, the check is clear');
+set_setting('eod_officer_verification', '0', 1);
+
+as_('admin', $A);
+$logCount = (int)val('SELECT COUNT(*) FROM eod_run_log WHERE branch_id = ?', [$A]);
+$threw = false; try { Eod::runPhase('check', '2020-01-01', '', $A); } catch (AppError $e) { $threw = true; }
+ok($threw, 'a step for a date that is not the open day is refused');
+$lg = EodChecks::log($A, '2020-01-01');
+eq([count($lg), $lg[0]['phase'] ?? '', $lg[0]['status'] ?? ''], [1, 'check', 'Failed'], 'every End-of-Day step is logged, a failure with the reason');
+ok(!empty($lg[0]['message']) && !empty($lg[0]['finished_at']), 'the log keeps the message, the time and who ran it');
+ok(isset(Eod::PHASES['report']), 'End of Day generates the daily financial report as one of its steps');
+
+set_setting('backdate_days_allowed', '0', 1);
+as_('lo', $A);
+$kb = mkclient('Backdate Test', 'CM90000000UUUU', '0772555111', $A);
+$bdE = current_bd($A);
+$ap = ['client_id' => $kb, 'amount_requested' => '400000', 'purpose' => 'Test', 'period_months' => 1, 'frequency' => 'monthly'];
+throws(fn() => Loans::saveApplication($ap + ['application_date' => Calc::addDays($bdE, -1)]), 'before the open business date', 'an application cannot be dated before the open business date');
+throws(fn() => Loans::saveApplication($ap + ['application_date' => Calc::addDays($bdE, 1)]), 'after the open business date', 'an application cannot be dated after the open business date');
+ok((int)val("SELECT COUNT(*) FROM audit_logs WHERE action = 'Backdated entry refused'") >= 1, 'a refused backdated entry is recorded in the audit trail');
+set_setting('backdate_days_allowed', '2', 1);
+ok(Loans::saveApplication($ap + ['application_date' => Calc::addDays($bdE, -1)]) > 0, 'a manager can allow a few days of backdating');
+set_setting('backdate_days_allowed', '3650', null, false);
 
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
