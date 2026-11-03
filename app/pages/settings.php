@@ -381,6 +381,7 @@ if ($tab === 'email') {
     echo '<p class="muted">' . (mail_configured() ? 'Mail server configured.' : 'No mail server yet: emails are written to storage/logs/mail.log instead of being sent.') . ' Save your settings first, then test.</p>';
 }
 if ($tab === 'business') {
+    echo '<div class="notice info">Staff sign in to this organisation with the code <b>' . (tenant_slug() !== '' ? e(tenant_slug()) : 'left blank (this is the main organisation)') . '</b>.</div>';
     echo '<h3>System date</h3><div style="display:flex;gap:.5rem;flex-wrap:wrap">';
     foreach (all_branch_options(false) as $bid => $bn) { $d = current_bd($bid); echo '<span class="chip">' . icon('building', 14) . ' ' . e($bn) . ': <b>' . ($d ? e(fmt_date($d)) : 'no day open') . '</b></span>'; }
     echo '</div><p class="muted">The system date is each branch’s open business date. It moves to the next working day when End-of-Day is closed. <a href="' . e(url('eodsys')) . '">End of Day &amp; backup ›</a></p>';

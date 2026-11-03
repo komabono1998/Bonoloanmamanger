@@ -30,6 +30,7 @@ page_head('My account & security');
     <?php form_close() ?>
     <?php desc_list(['Name' => e($u['full_name']), 'Staff ID' => '<b>' . e($u['staff_no']) . '</b>', 'Username' => e($u['username']), 'Role' => e($u['role']), 'System date' => '<b>' . e(system_date_label()) . '</b>', 'Phone' => e($u['phone']), 'Branches' => e(implode(', ', branch_options()) ?: '—'),
         'Last login' => e(fmt_dt($u['last_login'])), 'Password changed' => e(fmt_dt($u['password_changed_at'])),
+        'Organisation' => e(business_name()) . ' · sign-in code: ' . (tenant_slug() !== '' ? '<b>' . e(tenant_slug()) . '</b>' : '<b>leave blank</b> (main organisation)'),
         'Multi-factor' => $u['mfa_enabled'] ? badge('Active') : (mfa_required_for($u) ? badge('Pending') . ' required for your role' : badge('Archived') . ' off')], 2); ?>
     <p><?= btn('Manage multi-factor authentication', url('mfa')) ?></p>
   </div>
