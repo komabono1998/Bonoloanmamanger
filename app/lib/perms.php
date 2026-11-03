@@ -75,14 +75,14 @@ function technical_permissions(): array
 function role_descriptions(): array
 {
     return [
-        'Loan Officer' => 'Client acquisition and registration, loan applications, guarantor documentation and credit assessment.',
-        'Finance Officer' => 'Financial oversight, cashbook, collections review, reconciliation, reporting and End-of-Day preparation.',
-        'Branch Manager' => 'Branch operations, delegated loan approval, financial oversight and End-of-Day authorization.',
-        'COO' => 'Institution-wide oversight, escalated approvals and consolidated reporting.',
-        'System Administrator' => 'User administration, technical configuration, security, backup and system health — no financial approval rights.',
+        'Loan Officer' => 'Client registration, loan applications, appraisal and credit assessment, guarantor documentation, and repayment recording where authorized.',
+        'Finance Officer' => 'Financial verification, cash management, reconciliation, accounting, financial reports and End-of-Day preparation.',
+        'Branch Manager' => 'Branch supervision, loan approvals within the approval limit, staff monitoring, branch reports and End-of-Day authorization.',
+        'COO' => 'COO / Operations Manager: institution-wide oversight, high-value approvals (above branch limits) and management reports.',
+        'System Administrator' => 'System configuration, user accounts, permissions and technical management.',
         'Finance Manager' => 'Financial oversight across assigned branches: cash, collections, reconciliation, finance approvals and consolidated financial reporting.',
-        'Auditor' => 'Read-only institution-wide view of financial activity, exceptions, audit records and reconciliation reports.',
-        'Cashier' => 'Optional teller profile: receives payments, releases approved disbursements, runs a cash till.',
+        'Auditor' => 'Read-only access to transactions, audit logs and financial reports across the institution; cannot change anything.',
+        'Cashier' => 'Receives repayments, makes disbursement payments and manages the cash till.',
     ];
 }
 

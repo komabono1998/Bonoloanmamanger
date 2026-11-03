@@ -81,6 +81,7 @@ function setting_defaults(): array
         'session_timeout_min' => '15',
         'password_min_length' => '10',
         'password_max_age_days' => '0',
+        'password_complexity' => '1', 'password_history' => '5', 'lockout_attempts' => '5', 'lockout_minutes' => '5',
         'mfa_required_roles' => 'System Administrator,COO,Branch Manager',
         'reversal_independent_approval' => '1',
         'reopen_authority' => 'branch_manager',   // branch_manager | coo

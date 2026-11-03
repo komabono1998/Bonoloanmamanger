@@ -41,10 +41,12 @@ final class PasswordReset
     {
         $r = self::find($token);
         must((bool)$r, 'This link is invalid or has expired. Ask for a new one.');
-        password_policy_check($password);
         $u = row('SELECT * FROM users WHERE id = ?', [$r['user_id']]);
         must($u && $u['status'] === 'active', 'This account is inactive.');
+        password_policy_check($password, $u);
+        password_history_check((int)$u['id'], $password);
         tx(function () use ($r, $u, $password) {
+            password_history_remember((int)$u['id']);
             update('users', ['password_hash' => password_hash($password, PASSWORD_DEFAULT), 'password_changed_at' => now(), 'must_change_password' => 0, 'failed_attempts' => 0, 'locked_until' => null], 'id = :id', ['id' => $u['id']]);
             q('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL', [now(), $u['id']]);
             audit('Password set through email link', 'Users', 'user', $u['id'], null, $r['purpose'], '', '', (int)$u['id'], $u['username'], null);

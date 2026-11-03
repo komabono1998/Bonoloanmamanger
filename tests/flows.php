@@ -419,6 +419,55 @@ $img = $pm ? $ph->get(html_entity_decode($pm[1])) : '';
 step('the photo already loads on that first screen', $pm && str_starts_with($img, "\x89PNG"), $pm ? 'not an image (redirected?)' : 'no photo in the page');
 @unlink($pngFile);
 
+// ================================================================= access control is enforced on the server
+echo "\n== Access control: the server refuses what a role may not do, whatever the screen shows\n";
+$roleWeb = ['Loan Officer' => $W['flo' . $sfx], 'Finance Officer' => $W['ffo' . $sfx], 'Branch Manager' => $W['fbm' . $sfx], 'Cashier' => $W['fcash' . $sfx]];
+foreach ($roleWeb as $role => $w) {
+    foreach (in_array($role, ['Loan Officer', 'Cashier'], true) ? ['users', 'settings', 'security', 'backup'] : ['users', 'security'] as $page) {
+        $w->get($w->url($page));
+        step("$role is refused the $page page (HTTP 403)", $w->code === 403, 'status ' . $w->code);
+    }
+}
+// a forged request: the button is not on the screen, but the request is sent anyway
+$lo = $roleWeb['Loan Officer'];
+$lo->get($lo->url('account'));
+$tok = preg_match('~name="_csrf" value="([^"]+)"~', $lo->body, $tm) ? $tm[1] : '';
+step('the Loan Officer has a valid form token to forge with', $tok !== '');
+$lo->req($lo->url('users', ['a' => 'create']), ['_csrf' => $tok, 'full_name' => 'Forged Admin', 'username' => 'forged' . $sfx, 'role' => 'System Administrator', 'password' => 'Forged-pass-77a!']);
+step('a forged "create user" request from a Loan Officer is refused', $lo->code === 403, 'status ' . $lo->code);
+$admin->get($admin->url('users'));
+step('and no such user exists', !str_contains($admin->body, 'forged' . $sfx));
+$lo->req($lo->url('settings', ['tab' => 'security']), ['_csrf' => $tok, 'session_timeout_min' => '480']);
+step('a forged settings change from a Loan Officer is refused', $lo->code === 403, 'status ' . $lo->code);
+$cash = $roleWeb['Cashier'];
+$cash->get($cash->url('account'));
+$cash->req($cash->url('users', ['a' => 'setstatus', 'id' => 1]), ['_csrf' => preg_match('~name="_csrf" value="([^"]+)"~', $cash->body, $tm) ? $tm[1] : '', 'to' => 'inactive']);
+step('a forged "deactivate user" request from a Cashier is refused', $cash->code === 403, 'status ' . $cash->code);
+
+// the administrator ends a session, then deactivates the account
+$admin->get($admin->url('users'));
+preg_match_all('~a=edit&(?:amp;)?id=(\d+)~', $admin->body, $im);
+$cid = 0; foreach (array_unique($im[1]) as $try) { $admin->get($admin->url('users', ['a' => 'edit', 'id' => $try])); if (str_contains($admin->body, '@fcash' . $sfx)) { $cid = (int)$try; break; } }
+step('the user list shows the Cashier', $cid > 0);
+$admin->get($admin->url('users', ['a' => 'edit', 'id' => $cid]));
+step('the user page shows sign-in history and the sign-out control', str_contains($admin->body, 'Sign-in history') && str_contains($admin->body, 'Sign out everywhere'));
+$admin->submit('a=signout', ['reason' => 'Lost phone']);
+step('the administrator signs the Cashier out everywhere', flashOk($admin, 'signed out'), info($admin));
+$cash->get($cash->url('dashboard'));
+step('the Cashier\'s open session ends on the next request', str_contains($cash->title(), 'Sign in') || str_contains($cash->body, 'name="password"'), $cash->lastUrl);
+step('the Cashier can sign in again with the same password', $cash->login('fcash' . $sfx, $TEMP), info($cash));
+$admin->get($admin->url('users'));
+$admin->req($admin->url('users', ['a' => 'setstatus', 'id' => $cid]), ['_csrf' => preg_match('~name="_csrf" value="([^"]+)"~', $admin->body, $tm) ? $tm[1] : '', 'to' => 'inactive', 'reason' => 'Left the company']);
+$cash->get($cash->url('dashboard'));
+step('a deactivated Cashier is refused on the very next request', str_contains($cash->title(), 'Sign in') || str_contains($cash->body, 'name="password"'), $cash->lastUrl);
+$fresh = new Web($base);
+step('and cannot sign in again', !$fresh->login('fcash' . $sfx, $TEMP));
+
+// password policy at the screen
+$admin->get($admin->url('users', ['a' => 'new']));
+$admin->submit('a=create', ['full_name' => 'Weak Pw', 'username' => 'weak' . $sfx, 'role' => 'Loan Officer', 'password' => 'abcdefghij12', 'branches[]' => [(string)$B]]);
+step('a weak temporary password is refused by the screen', !flashOk($admin, 'User created'), info($admin));
+
 echo "\n== Summary\n";
 echo "Passed: $pass   Failed: $fail\n";
 if ($failures) echo "Failures:\n - " . implode("\n - ", $failures) . "\n";

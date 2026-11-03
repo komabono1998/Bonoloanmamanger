@@ -12,6 +12,7 @@
 const DEMO_PASSWORD = 'Demo@2026pass';
 
 require __DIR__ . '/../app/bootstrap.php';
+require_once __DIR__ . '/../app/lib/ui.php';   // save_upload() is used by the expense service
 $_SESSION = [];
 
 if (PHP_SAPI !== 'cli') { exit('Run from the command line.'); }

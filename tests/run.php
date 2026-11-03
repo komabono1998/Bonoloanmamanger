@@ -1953,6 +1953,66 @@ ok(!isset($kl['collections']) || can('payment.view'), 'a loan officer without pa
 $cl = DashOverview::charts(null, 6);
 ok(!portfolio_restricted() || $cl['officers'] === [], 'a loan officer limited to their own portfolio does not see other officers performance');
 
+
+// ============================================================ user management and access control
+section('User management: passwords, lockout, sessions and read-only roles');
+as_('admin', $A);
+$goodPw = 'Kx9#mTq2vLw!';
+password_policy_check($goodPw);
+ok(true, 'a long mixed password with a symbol is accepted');
+foreach ([['Short1!a', 'at least'], ['alllowercase1!x', 'upper-case'], ['ALLUPPERCASE1!X', 'upper-case'], ['NoDigitsHere!!x', 'letters and numbers'], ['NoSymbol12345Ab', 'symbol'], ['Aaaaa1!bcdeXYZ', 'same character'], ['Password!!11', 'too common'], ['Xk!Ab1234zQwe', 'sequence']] as [$bad, $why])
+    throws(fn() => password_policy_check($bad), $why, "the password \"$bad\" is refused");
+throws(fn() => password_policy_check('Maria!Kato77x', ['username' => 'maria', 'email' => 'x@y.z']), 'username', 'a password built from the username is refused');
+set_setting('password_complexity', '0');
+password_policy_check('simplepass99');
+ok(true, 'strong-password rule can be switched off (letters and numbers still required)');
+set_setting('password_complexity', '1');
+
+set_setting('password_history', '3');
+$hid = mkuser('hist', 'Loan Officer', [$A]);
+q('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash('First-Pw-9x!', PASSWORD_DEFAULT), $hid]);
+throws(fn() => password_history_check($hid, 'First-Pw-9x!'), 'different from the current', 'the current password cannot be set again');
+password_history_remember($hid);
+q('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash('Second-Pw-8y!', PASSWORD_DEFAULT), $hid]);
+throws(fn() => password_history_check($hid, 'First-Pw-9x!'), 'reuse', 'a previously used password cannot be reused');
+password_history_check($hid, 'Third-Pw-7z!#');
+ok(true, 'a new password passes the history check');
+set_setting('password_history', '0');
+password_history_check($hid, 'First-Pw-9x!');
+ok(true, 'history check can be switched off');
+
+// lockout is configurable and clears on unlock
+set_setting('lockout_attempts', '3'); set_setting('lockout_minutes', '10');
+$lid = mkuser('locky', 'Cashier', [$A]);
+for ($i = 0; $i < 3; $i++) register_failed_attempt(row('SELECT * FROM users WHERE id = ?', [$lid]), 'wrong password');
+$lu = row('SELECT * FROM users WHERE id = ?', [$lid]);
+ok($lu['locked_until'] && strtotime($lu['locked_until']) > time() + 8 * 60 && strtotime($lu['locked_until']) <= time() + 10 * 60 + 5, 'three failed sign-ins lock the account for the configured ten minutes');
+ok((int)val("SELECT COUNT(*) FROM login_events WHERE user_id = ? AND success = 0", [$lid]) === 3, 'every failed attempt is recorded in the sign-in history');
+set_setting('lockout_attempts', '5'); set_setting('lockout_minutes', '5');
+
+// deactivated users lose access at once; a forced sign-out ends a session
+$did = mkuser('gone', 'Loan Officer', [$A]);
+$_SESSION = ['uid' => $did, 'tenant' => tenant_slug(), 'last_activity' => time(), 'epoch' => 0];
+load_session_user();
+ok(user() && (int)user()['id'] === $did, 'an active user with a live session is recognised');
+q('UPDATE users SET session_epoch = session_epoch + 1 WHERE id = ?', [$did]);
+$_SESSION = ['uid' => $did, 'tenant' => tenant_slug(), 'last_activity' => time(), 'epoch' => 0];
+load_session_user();
+ok(user() === null && empty($_SESSION['uid']), 'ending a user\'s sessions signs the open session out on its next request');
+q("UPDATE users SET status = 'inactive' WHERE id = ?", [$did]);
+$_SESSION = ['uid' => $did, 'tenant' => tenant_slug(), 'last_activity' => time(), 'epoch' => 1];
+load_session_user();
+ok(user() === null, 'a deactivated user is refused on the very next request');
+$_SESSION = [];
+
+// the Auditor cannot change anything; separation between roles
+$audPerms = (default_role_permissions()['Auditor'] ?? []);
+$writes = array_filter($audPerms, fn($p) => !preg_match('/\.(view|export)$/', $p) && !in_array($p, ['audit.all', 'branch.all'], true));
+eq(array_values($writes), [], 'the Auditor role holds only viewing, export and audit-scope permissions');
+ok(!in_array('user.manage', (default_role_permissions()['Loan Officer'] ?? []), true) && !in_array('settings.manage', (default_role_permissions()['Loan Officer'] ?? []), true), 'a Loan Officer has no user or system administration rights');
+throws(fn() => assert_permission_boundaries('COO', ['user.manage']), 'reserved for the System Administrator', 'technical permissions cannot be handed to a business role');
+foreach (['System Administrator', 'Loan Officer', 'Finance Officer', 'Branch Manager', 'COO', 'Cashier', 'Auditor'] as $rname) ok(isset(role_descriptions()[$rname]) && strlen(role_descriptions()[$rname]) > 30, "the $rname role has a stated responsibility");
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();

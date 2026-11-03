@@ -81,6 +81,8 @@ $GROUPS = [
     ]],
     'security' => ['Security & recovery', 'settings.manage', [
         'session_timeout_min' => ['Session timeout (minutes of inactivity)', 'number'], 'password_min_length' => ['Minimum password length', 'number'], 'password_max_age_days' => ['Passwords expire after (days, 0 = never)', 'number'],
+        'password_complexity' => ['Strong passwords only', 'checkbox', 'Upper and lower case, a number and a symbol; common passwords, repeated characters and the person\'s own name are refused. Recommended ON.'], 'password_history' => ['Passwords that cannot be reused (0 = no check)', 'number'],
+        'lockout_attempts' => ['Lock the account after this many failed sign-ins', 'number'], 'lockout_minutes' => ['Locked for (minutes)', 'number'],
         'temp_password_policy' => ['Temporary passwords (set by an administrator)', 'select', ['remind' => 'Everything works; remind the person to choose their own (recommended)', 'lock' => 'Lock the menu until they choose their own password']], 'temp_password_grace_days' => ['Days a temporary password may be used before the menu locks', 'number'],
         'mfa_required_roles' => ['Roles that must use multi-factor authentication', 'roles', 'System Administrator is always included.'],
         'backup_dir' => ['Backup folder', 'text', 'Relative to the app folder, or an absolute path on a separate volume. (BACKUP_DIR in the environment overrides this.)'],
@@ -143,6 +145,9 @@ if ($a === 'save') post_action(function () use ($GROUPS, $tab) {
             if ($key === 'business_website') $v = preg_replace('~^https?://~i', '', $v);
             if ($key === 'business_name') must($v !== '', 'Institution name is required.');
             if ($key === 'session_timeout_min') must((int)$v >= 1 && (int)$v <= 480, 'Session timeout must be between 1 and 480 minutes.');
+            if ($key === 'password_history') must((int)$v >= 0 && (int)$v <= 24, 'Password history must be between 0 and 24.');
+            if ($key === 'lockout_attempts') must((int)$v >= 3 && (int)$v <= 20, 'Failed sign-ins before locking must be between 3 and 20.');
+            if ($key === 'lockout_minutes') must((int)$v >= 1 && (int)$v <= 1440, 'Lock time must be between 1 and 1440 minutes.');
             if ($key === 'password_min_length') must((int)$v >= 8 && (int)$v <= 64, 'Minimum password length must be between 8 and 64.');
             set_setting($key, $v, uid());
         }

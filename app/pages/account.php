@@ -10,8 +10,9 @@ post_action(function () {
     must(password_verify($_POST['current'] ?? '', $u['password_hash']), 'Your current password is incorrect.');
     $new = $_POST['new'] ?? '';
     must($new === ($_POST['new2'] ?? ''), 'The new passwords do not match.');
-    password_policy_check($new);
-    must(!password_verify($new, $u['password_hash']), 'Choose a password different from the current one.');
+    password_policy_check($new, $u);
+    password_history_check((int)$u['id'], $new);
+    password_history_remember((int)$u['id']);
     q('UPDATE users SET password_hash = ?, password_changed_at = ?, must_change_password = 0 WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), now(), uid()]);
     audit('Password changed', 'Security', 'user', uid());
     return ['Password changed.', url('dashboard')];
@@ -36,7 +37,7 @@ page_head('My account & security');
     <h2>Change password</h2>
     <?php form_open(null, ['attrs' => 'style="grid-template-columns:1fr"']) ?>
       <?php field('current', 'Current password', ['type' => 'password', 'required' => true, 'attrs' => 'autocomplete="current-password"']); ?>
-      <?php field('new', 'New password', ['type' => 'password', 'required' => true, 'help' => 'At least ' . max(8, setting_int('password_min_length')) . ' characters with letters and numbers.', 'attrs' => 'autocomplete="new-password"']); ?>
+      <?php field('new', 'New password', ['type' => 'password', 'required' => true, 'help' => 'At least ' . max(8, setting_int('password_min_length')) . ' characters' . (setting('password_complexity') !== '0' ? ': upper and lower case, a number and a symbol; nothing obvious or built from your name' : ' with letters and numbers') . (setting_int('password_history') > 0 ? '; not one of your last ' . setting_int('password_history') . '.' : '.'), 'attrs' => 'autocomplete="new-password"']); ?>
       <?php field('new2', 'Repeat new password', ['type' => 'password', 'required' => true, 'attrs' => 'autocomplete="new-password"']); ?>
       <div class="form-actions"><?php submit_btn('Change password') ?></div>
     <?php form_close() ?>

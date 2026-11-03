@@ -27,8 +27,8 @@ if ($a === 'create') post_action(function () use ($roles) {
     must($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) !== false, 'Enter a valid email address.');
     $invite = $pw === '' && $email !== '';
     must($invite || $pw !== '', 'Give a temporary password, or enter an email address so the user can choose their own through an invitation link.');
-    if ($invite) $pw = bin2hex(random_bytes(12)) . 'Aa1';
-    password_policy_check($pw);
+    if ($invite) $pw = bin2hex(random_bytes(12)) . 'Aa1!';   // never shown or used: the person sets their own through the link
+    else password_policy_check($pw, ['username' => $un, 'email' => $email]);
     $branches = (array)($_POST['branches'] ?? []);
     if (post('role') !== 'System Administrator' && post('role') !== 'COO') must(count($branches) > 0, 'Assign at least one branch to this user.');
     $nid = tx(function () use ($un, $pw, $branches, $invite) {
@@ -95,6 +95,22 @@ if ($a === 'setstatus') post_action(function () use ($id) {
         audit($to === 'active' ? 'User activated' : 'User deactivated', 'Users', 'user', $id, $u['status'], $to, clean(post('reason')));
     }
     return ($u['full_name']) . ($to === 'active' ? ' can sign in again.' : ' has been deactivated and can no longer sign in.');
+});
+if ($a === 'signout') post_action(function () use ($id) {
+    require_perm('user.manage');
+    $u = row('SELECT * FROM users WHERE id = ?', [$id]);
+    must((bool)$u, 'User not found.');
+    must($id !== uid(), 'Use Sign out in the menu to end your own session.');
+    q('UPDATE users SET session_epoch = session_epoch + 1 WHERE id = ?', [$id]);
+    audit('User signed out everywhere', 'Security', 'user', $id, null, null, clean(post('reason')));
+    return $u['full_name'] . ' has been signed out on every device. They must sign in again.';
+});
+if ($a === 'unlock') post_action(function () use ($id) {
+    require_perm('user.manage');
+    must((bool)row('SELECT id FROM users WHERE id = ?', [$id]), 'User not found.');
+    q('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?', [$id]);
+    audit('Account unlocked', 'Security', 'user', $id, null, null, clean(post('reason')));
+    return 'The account is unlocked.';
 });
 if ($a === 'reset') post_action(function () use ($id) {
     require_perm('user.manage');
@@ -227,7 +243,23 @@ if ($tab === 'users' && $a === 'new') {
         field('reason', 'Reason (identity verified how?)', ['required' => true]);
         echo '<div class="form-actions">'; submit_btn('Reset MFA', 'danger'); echo '</div>'; form_close();
     }
+    if ($id !== uid()) {
+        echo '<h3>End open sessions</h3><p class="muted">Signs this person out on every device now (a lost phone, a suspected misuse). Audited.</p>';
+        form_open(url('users', ['a' => 'signout', 'id' => $id]), ['attrs' => 'style="grid-template-columns:1fr" data-confirm="Sign this user out everywhere?"']);
+        field('reason', 'Reason', ['required' => true]);
+        echo '<div class="form-actions">'; submit_btn('Sign out everywhere', 'danger'); echo '</div>'; form_close();
+    }
+    if (!empty($u['locked_until']) && $u['locked_until'] > now()) {
+        echo '<div class="notice bad">Locked after repeated failed sign-ins until ' . e(fmt_dt($u['locked_until'])) . '.</div>';
+        form_open(url('users', ['a' => 'unlock', 'id' => $id]), ['attrs' => 'style="grid-template-columns:1fr"']);
+        field('reason', 'Reason', ['required' => true]);
+        echo '<div class="form-actions">'; submit_btn('Unlock now'); echo '</div>'; form_close();
+    }
     echo '</div></div>';
+    echo '<div class="card"><h2>Sign-in history</h2><p class="muted">The latest sign-ins and failed attempts for this person (everything is kept in the Security log).</p>';
+    data_table(['at' => ['When', 'dt'], 'ip' => 'IP address', 'success' => ['Result', fn($r) => $r['success'] ? 'signed in' : '<b class="ico-bad">failed</b>'], 'reason' => 'Detail'],
+        rows('SELECT * FROM login_events WHERE user_id = ? ORDER BY id DESC LIMIT 25', [$id]), ['class' => 'nofilter']);
+    echo '</div>';
     if ($id !== uid()) {
         echo '<div class="card"><h2>Individual permissions</h2><p class="muted">Starts from the <b>' . e($u['role']) . '</b> role. Changes must stay inside the security boundaries: the System Administrator holds every right; technical rights stay with that role.</p>';
         $rolePerms = array_column(rows('SELECT permission FROM role_permissions WHERE role = ?', [$u['role']]), 'permission');

@@ -78,6 +78,7 @@ function load_session_user(): void
     if (($_SESSION['tenant'] ?? '') !== tenant_slug()) { $_SESSION = []; return; }   // a session is only valid in the organisation it was created in
     $_SESSION['last_activity'] = time();
     $u = row("SELECT * FROM users WHERE id = ? AND status = 'active'", [$_SESSION['uid']]);
+    if ($u && (int)($_SESSION['epoch'] ?? 0) !== (int)($u['session_epoch'] ?? 0)) { $_SESSION = []; return; }   // an administrator ended this user's sessions
     if ($u) $GLOBALS['__user'] = $u;
     else $_SESSION = [];
 }
@@ -136,9 +137,10 @@ function attempt_login(string $username, string $password): string
 
 function register_failed_attempt(array $u, string $why): void
 {
+    $max = max(3, setting_int('lockout_attempts') ?: 5);
     $n = (int)$u['failed_attempts'] + 1;
-    $lock = $n >= 5 ? date('Y-m-d H:i:s', time() + 300) : null;
-    q('UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?', [$n >= 5 ? 0 : $n, $lock, $u['id']]);
+    $lock = $n >= $max ? date('Y-m-d H:i:s', time() + max(1, setting_int('lockout_minutes') ?: 5) * 60) : null;
+    q('UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?', [$n >= $max ? 0 : $n, $lock, $u['id']]);
     log_login_event($u, $u['username'], false, $why . " (attempt $n)");
     audit('Failed login', 'Security', 'user', (string)$u['id'], null, null, $why, '', (int)$u['id'], $u['username']);
 }
@@ -174,6 +176,7 @@ function complete_login(array $u): void
         $_SESSION['tenant'] = tenant_slug();
         $_SESSION['uname'] = $u['username'];
         $_SESSION['last_activity'] = time();
+        $_SESSION['epoch'] = (int)($u['session_epoch'] ?? 0);
         $_SESSION['csrf'] = bin2hex(random_bytes(24));
         unset($_SESSION['branch']);
         // MFA enrolment is mandatory for the configured roles
@@ -237,11 +240,47 @@ function require_perm(string $perm): void
     if (!can($perm)) throw new AppError('You do not have permission to perform this action.');
 }
 
-function password_policy_check(string $pw): void
+/** Passwords everyone tries first; refused whatever else they contain. */
+const COMMON_PASSWORDS = ['password', 'passw0rd', 'qwerty', 'letmein', 'welcome', 'admin', 'administrator', 'iloveyou', 'monkey', 'dragon', 'abc123', 'changeme', 'bono', 'loan', 'uganda', 'kampala', 'login', 'master', 'secret', 'sunshine', 'football', 'princess', 'trustno1', 'whatever'];
+
+/** The strong-password rule: length, upper and lower case, a number, a symbol, nothing obvious, nothing built from the user's own name. */
+function password_policy_check(string $pw, ?array $for = null): void
 {
     $min = max(8, setting_int('password_min_length'));
-    must(strlen($pw) >= $min, "Password must be at least $min characters long.");
+    must(mb_strlen($pw) >= $min, "Password must be at least $min characters long.");
     must(preg_match('/[A-Za-z]/', $pw) && preg_match('/\d/', $pw), 'Password must contain letters and numbers.');
+    if (setting('password_complexity') !== '0') {
+        must(preg_match('/[a-z]/', $pw) && preg_match('/[A-Z]/', $pw), 'Password must mix upper-case and lower-case letters.');
+        must(preg_match('/[^A-Za-z0-9]/', $pw), 'Password must include a symbol (for example ! @ # $ % &).');
+        must(!preg_match('/(.)\1{3,}/', $pw), 'Password must not repeat the same character four times in a row.');
+        $flat = strtolower(preg_replace('/[^A-Za-z]/', '', $pw));
+        foreach (COMMON_PASSWORDS as $w) must(!($flat === $w || (strlen($w) >= 5 && str_contains($flat, $w) && strlen($flat) <= strlen($w) + 3)), 'That password is too common. Choose something harder to guess.');
+        must(!preg_match('/(0123|1234|2345|3456|4567|5678|6789|abcd|qwer|asdf)/i', $pw), 'Password must not contain an obvious sequence such as 1234 or qwer.');
+        if ($for) {
+            $lp = strtolower($pw);
+            foreach ([$for['username'] ?? '', $for['staff_no'] ?? '', explode('@', (string)($for['email'] ?? ''))[0]] as $bit) {
+                if (strlen((string)$bit) >= 4) must(!str_contains($lp, strtolower($bit)), 'Password must not contain your username, staff number or email name.');
+            }
+        }
+    }
+}
+
+/** A new password may not repeat one of the last few used (and not the current one). */
+function password_history_check(int $userId, string $pw): void
+{
+    $keep = max(0, setting_int('password_history'));
+    if ($keep < 1) return;
+    $cur = val('SELECT password_hash FROM users WHERE id = ?', [$userId]);
+    must(!$cur || !password_verify($pw, $cur), 'Choose a password different from the current one.');
+    foreach (rows('SELECT password_hash FROM password_history WHERE user_id = ? ORDER BY id DESC LIMIT ' . $keep, [$userId]) as $h)
+        must(!password_verify($pw, $h['password_hash']), "You cannot reuse any of your last $keep passwords.");
+}
+
+/** Remember the password being replaced. */
+function password_history_remember(int $userId): void
+{
+    $cur = val('SELECT password_hash FROM users WHERE id = ?', [$userId]);
+    if ($cur) q('INSERT INTO password_history(user_id, password_hash, created_at) VALUES (?,?,?)', [$userId, $cur, now()]);
 }
 
 // ------------------------------------------------------------------ audit
