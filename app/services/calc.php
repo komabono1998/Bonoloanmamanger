@@ -23,16 +23,16 @@ final class Calc
      *               inspection_fee:int,other_fees:int,total_fees:int,fees_deducted:bool,net_disbursement:int,total_contractual:int}
      */
     public static function terms(int $principal, int $rateBp, int $months, int $processingBp, int $applicationFee,
-                                 int $inspectionFee, int $otherFees = 0, bool $feesDeducted = true, string $method = 'flat', string $frequency = 'monthly'): array
+                                 int $inspectionFee, int $otherFees = 0, bool $feesDeducted = true, string $method = 'flat', string $frequency = 'monthly', int $fixedInterest = 0): array
     {
         if ($principal <= 0) throw new AppError('Loan amount must be greater than zero.');
         if ($months < 1) throw new AppError('Loan period must be at least one month.');
         if ($rateBp < 0 || $processingBp < 0 || $applicationFee < 0 || $inspectionFee < 0 || $otherFees < 0) {
             throw new AppError('Rates and fees cannot be negative.');
         }
-        $interest = $method === 'reducing'
-            ? array_sum(array_column(self::reducing($principal, $rateBp, $months, $frequency), 'interest'))
-            : self::pct($principal, $rateBp) * $months;
+        $interest = in_array($method, ['reducing', 'amortized'], true)
+            ? array_sum(array_column(self::reducing($principal, $rateBp, $months, $frequency, $method), 'interest'))
+            : ($method === 'fixed' ? max(0, $fixedInterest) : self::pct($principal, $rateBp) * $months);
         $processing = self::pct($principal, $processingBp);
         $totalFees = $processing + $applicationFee + $inspectionFee + $otherFees;
         $net = $feesDeducted ? $principal - $totalFees : $principal;
@@ -99,22 +99,25 @@ final class Calc
     }
 
     /**
-     * Reducing-balance (declining balance) instalments: equal payments, interest charged on the balance still owed.
+     * Instalments with interest charged on the balance still owed.
+     *   reducing  (reducing balance): equal PRINCIPAL each period, so each payment is smaller than the one before.
+     *   amortized: equal TOTAL payment each period (principal share grows as interest shrinks).
      * The rate is per month; weekly and daily instalments use rate x 12 / 52 and rate x 12 / 365 per period.
      * The last instalment clears whatever balance is left, so the principal always adds up exactly.
      *
      * @return list<array{no:int,principal:int,interest:int,total:int}>
      */
-    public static function reducing(int $principal, int $rateBp, int $months, string $frequency = 'monthly'): array
+    public static function reducing(int $principal, int $rateBp, int $months, string $frequency = 'monthly', string $method = 'amortized'): array
     {
         $n = self::periods($months, $frequency);
         $i = $rateBp / 10000 * ($frequency === 'weekly' ? 12 / 52 : ($frequency === 'daily' ? 12 / 365 : 1));
         $pay = $i > 0 ? $principal * $i / (1 - pow(1 + $i, -$n)) : $principal / $n;
         $pay = (int)round($pay);
+        $share = intdiv($principal, $n);
         $bal = $principal; $out = [];
         for ($k = 1; $k <= $n; $k++) {
             $int = (int)round($bal * $i);
-            $p = $k === $n ? $bal : min($bal, max(0, $pay - $int));
+            $p = $k === $n ? $bal : min($bal, $method === 'reducing' ? $share : max(0, $pay - $int));
             $out[] = ['no' => $k, 'principal' => $p, 'interest' => $int, 'total' => $p + $int];
             $bal -= $p;
         }
@@ -131,8 +134,8 @@ final class Calc
     public static function schedule(int $principal, int $interest, string $disbDate, string $dueDate,
                                     string $frequency = 'monthly', string $mode = 'collection_method', string $method = 'flat', int $rateBp = 0, int $months = 1): array
     {
-        if ($method === 'reducing') {   // instalments on the frequency; the last one falls on the maturity date
-            $rows = self::reducing($principal, $rateBp, $months, $frequency);
+        if (in_array($method, ['reducing', 'amortized'], true)) {   // instalments on the frequency; the last one falls on the maturity date
+            $rows = self::reducing($principal, $rateBp, $months, $frequency, $method);
             $n = count($rows);
             foreach ($rows as $k => &$r) {
                 $r['due_date'] = $k === $n - 1 ? $dueDate : ($frequency === 'weekly' ? self::addDays($disbDate, 7 * ($k + 1)) : ($frequency === 'daily' ? self::addDays($disbDate, $k + 1) : self::addMonths($disbDate, $k + 1)));

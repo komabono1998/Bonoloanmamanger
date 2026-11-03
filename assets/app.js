@@ -297,11 +297,12 @@
   function val(n) { var el = f.elements[n]; return el ? el.value : ''; }
   function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
   function periods(m, fr) { return Math.max(1, fr === 'weekly' ? Math.round(m * 52 / 12) : (fr === 'daily' ? m * 30 : m)); }
-  function interest(P, rate, m, fr, method) {
-    if (method !== 'reducing') return Math.round(P * Math.round(rate * 100) / 10000) * m;
+  function interest(P, rate, m, fr, method, fixed) {
+    if (method === 'fixed') return fixed || 0;
+    if (method !== 'reducing' && method !== 'amortized') return Math.round(P * Math.round(rate * 100) / 10000) * m;
     var n = periods(m, fr), i = rate / 100 * (fr === 'weekly' ? 12 / 52 : (fr === 'daily' ? 12 / 365 : 1));
-    var pay = Math.round(i > 0 ? P * i / (1 - Math.pow(1 + i, -n)) : P / n), bal = P, tot = 0;
-    for (var k = 1; k <= n; k++) { var it = Math.round(bal * i), p = k === n ? bal : Math.min(bal, Math.max(0, pay - it)); tot += it; bal -= p; }
+    var pay = Math.round(i > 0 ? P * i / (1 - Math.pow(1 + i, -n)) : P / n), share = Math.floor(P / n), bal = P, tot = 0;
+    for (var k = 1; k <= n; k++) { var it = Math.round(bal * i), p = k === n ? bal : Math.min(bal, method === 'reducing' ? share : Math.max(0, pay - it)); tot += it; bal -= p; }
     return tot;
   }
   function render() {
@@ -309,11 +310,11 @@
     if (!out) return;
     if (P <= 0) { out.innerHTML = '<div class="notice info">Enter the amount to see the total to repay and whether the client can afford it.</div>'; return; }
     var prod = (cfg.products || {})[val('product_id')], rate = parseFloat(val('proposed_rate_pct')) || (prod ? prod.rate : cfg.rate), method = prod ? prod.method : cfg.method;
-    var it = interest(P, rate, m, fr, method), total = P + it, inst = Math.ceil(total / m);
+    var it = interest(P, rate, m, fr, method, prod ? prod.fixed : 0), total = P + it, inst = Math.ceil(total / m);
     var inc = num(val('monthly_income')), exp = num(val('monthly_expenses')), sur = inc - exp, cover = inst > 0 ? sur / inst : 0;
     var verdict = inc <= 0 ? ['No income recorded', 'bad'] : (cover >= 1.5 ? ['Strong', 'ok'] : (cover >= 1 ? ['Adequate', 'ok'] : ['Insufficient', 'bad']));
     out.innerHTML = '<div class="card cap-card"><div class="card-h"><h3>Repayment capacity (estimate)</h3><span class="badge b-' + verdict[1] + '">' + verdict[0] + '</span></div>' +
-      '<div class="cap-grid"><div><small>Rate</small><b>' + rate + '% a month · ' + (method === 'reducing' ? 'reducing balance' : 'flat') + '</b></div>' +
+      '<div class="cap-grid"><div><small>Rate</small><b>' + (method === 'fixed' ? 'fixed' : rate + '% a month') + ' · ' + ({reducing: 'reducing balance', amortized: 'amortized', fixed: 'fixed amount'}[method] || 'flat') + '</b></div>' +
       '<div><small>Interest</small><b>UGX ' + fmt(it) + '</b></div><div><small>Total to repay</small><b>UGX ' + fmt(total) + '</b></div>' +
       '<div><small>Monthly instalment</small><b>UGX ' + fmt(inst) + '</b></div><div><small>Monthly surplus</small><b>UGX ' + fmt(sur) + '</b></div>' +
       '<div><small>Surplus covers instalment</small><b>' + (inc > 0 ? cover.toFixed(2) + ' times' : '—') + '</b></div></div></div>';

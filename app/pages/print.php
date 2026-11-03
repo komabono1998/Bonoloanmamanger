@@ -42,7 +42,8 @@ switch ($doc) {
             . '<tr><th>Total principal plus interest</th><th class="r">' . num($l['approved_principal'] + $l['interest_amount']) . '</th></tr>'
             . '<tr><td>Processing fee (' . e(bp_to_pct((int)$l['processing_fee_bp'])) . '%)</td><td class="r">' . num($l['processing_fee']) . '</td></tr>'
             . '<tr><td>Application fee</td><td class="r">' . num($l['application_fee']) . '</td></tr><tr><td>Inspection fee</td><td class="r">' . num($l['inspection_fee']) . '</td></tr>'
-            . ($l['other_fees'] ? '<tr><td>Other authorized deductions</td><td class="r">' . num($l['other_fees']) . '</td></tr>' : '')
+            . ((int)$l['insurance_fee'] ? '<tr><td>Insurance (' . e(bp_to_pct((int)$l['insurance_fee_bp'])) . '%)</td><td class="r">' . num($l['insurance_fee']) . '</td></tr>' : '')
+            . ((int)$l['other_fees'] - (int)$l['insurance_fee'] > 0 ? '<tr><td>Other authorized deductions</td><td class="r">' . num((int)$l['other_fees'] - (int)$l['insurance_fee']) . '</td></tr>' : '')
             . '<tr><th>Total fees (' . ($l['fees_deducted'] ? 'deducted from the loan' : 'payable separately') . ')</th><th class="r">' . num($l['total_fees']) . '</th></tr>'
             . '<tr><th>Net amount to be released</th><th class="r">' . num($l['net_disbursement']) . '</th></tr></table>';
         $sd = Loans::scheduleDoc($l);

@@ -162,6 +162,7 @@ if ($tab === 'overview') {
             . '<tr><td>Processing fee (' . bp_to_pct((int)$loan['processing_fee_bp']) . '%)</td><td>' . num($loan['processing_fee']) . '</td></tr>'
             . '<tr><td>Application fee</td><td>' . num($loan['application_fee']) . '</td></tr>'
             . '<tr><td>Inspection fee</td><td>' . num($loan['inspection_fee']) . '</td></tr>'
+            . ((int)$loan['insurance_fee'] ? '<tr><td>Insurance (' . bp_to_pct((int)$loan['insurance_fee_bp']) . '%)</td><td>' . num($loan['insurance_fee']) . '</td></tr>' : '')
             . ($loan['other_fees'] ? '<tr><td>Other authorized deductions' . ($loan['other_fees_note'] ? ' (' . e($loan['other_fees_note']) . ')' : '') . '</td><td>' . num($loan['other_fees']) . '</td></tr>' : '')
             . '<tr class="tot"><td>Total fees (' . ($loan['fees_deducted'] ? 'deducted from principal' : 'payable separately') . ')</td><td>' . num($loan['total_fees']) . '</td></tr>'
             . '<tr class="tot"><td>Net disbursement</td><td>' . num($loan['net_disbursement']) . '</td></tr>'

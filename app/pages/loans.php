@@ -30,7 +30,7 @@ if ($a === 'new' || $a === 'edit') {
     echo '</nav>' . ($id ? '' : '<p class="muted" style="margin:-.4rem 0 .8rem">Save the application as a draft and the Guarantors, Security and Documents tabs open straight away so everything is linked to it.</p>');
     echo '<div class="card">';
     $capCfg = ['rate' => (float)setting('interest_rate_pct'), 'method' => setting('interest_method'), 'products' => []];
-    foreach (Products::all(true) as $pp) $capCfg['products'][$pp['id']] = ['rate' => (float)bp_to_pct((int)$pp['rate_bp']), 'method' => $pp['interest_method']];
+    foreach (Products::all(true) as $pp) $capCfg['products'][$pp['id']] = ['rate' => (float)bp_to_pct((int)$pp['rate_bp']), 'method' => $pp['interest_method'], 'fixed' => (int)$pp['fixed_interest']];
     form_open(url('loans', ['a' => 'save', 'id' => $id ?: '']), ['attrs' => 'data-cap="' . e(json_encode($capCfg)) . '"']);
     $v = fn($k, $d = '') => $l[$k] ?? $d;
     if ($a === 'edit') {

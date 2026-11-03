@@ -20,8 +20,18 @@ class Workflow
     {
         return array_values(array_filter(array_map('trim', explode(',', setting('wf_required_docs'))), fn($k) => isset(self::KYC_KINDS[$k])));
     }
-    public static function minGuarantors(): int { return max(0, (int)setting('wf_min_guarantors')); }
-    public static function collateralPolicy(): string { return in_array(setting('wf_collateral'), ['none', 'optional', 'required'], true) ? setting('wf_collateral') : 'optional'; }
+    public static function minGuarantors(?array $loan = null): int
+    {
+        $p = $loan && !empty($loan['product_id']) ? Products::get((int)$loan['product_id']) : null;
+        return $p && $p['min_guarantors'] !== null ? max(0, (int)$p['min_guarantors']) : max(0, (int)setting('wf_min_guarantors'));
+    }
+    public static function collateralPolicy(?array $loan = null): string
+    {
+        $p = $loan && !empty($loan['product_id']) ? Products::get((int)$loan['product_id']) : null;
+        if ($p && in_array($p['collateral_rule'], ['none', 'optional', 'required'], true)) return $p['collateral_rule'];
+        return self::policyCollateral();
+    }
+    private static function policyCollateral(): string { return in_array(setting('wf_collateral'), ['none', 'optional', 'required'], true) ? setting('wf_collateral') : 'optional'; }
     public static function exceptionsAllowed(): bool { return setting('wf_allow_exceptions') !== '0'; }
 
     public static function log(int $loanId, string $stage, string $event, string $reason = ''): void
@@ -65,7 +75,7 @@ class Workflow
         $out[2] = ['state' => $i ? 'blocked' : 'done', 'issues' => $i, 'note' => ''];
 
         // 3 guarantors
-        $min = self::minGuarantors();
+        $min = self::minGuarantors($loan);
         $gs = rows("SELECT lg.*, g.surname, g.first_name FROM loan_guarantors lg JOIN guarantors g ON g.id = lg.guarantor_id WHERE lg.loan_id = ? AND lg.status = 'Active'", [$loan['id']]);
         $ok = 0; $i = [];
         foreach ($gs as $g) {
@@ -81,10 +91,15 @@ class Workflow
         $out[3] = ['state' => $state, 'issues' => $i, 'note' => $note];
 
         // 4 collateral
-        $pol = self::collateralPolicy();
+        $pol = self::collateralPolicy($loan);
+        $prod = !empty($loan['product_id']) ? Products::get((int)$loan['product_id']) : null;
         $sec = (int)val("SELECT COUNT(*) FROM securities WHERE loan_id = ? AND status IN ('Accepted','Pledged','Held')", [$loan['id']]);
         $pend = (int)val("SELECT COUNT(*) FROM securities WHERE loan_id = ? AND status IN ('Proposed','Under Verification')", [$loan['id']]);
-        if ($sec > 0) $out[4] = ['state' => 'done', 'issues' => [], 'note' => ''];
+        $cover = $prod ? (int)$prod['min_collateral_cover_pct'] : 0;
+        $worth = $cover > 0 ? (int)val("SELECT COALESCE(SUM(est_value),0) FROM securities WHERE loan_id = ? AND status IN ('Accepted','Pledged','Held')", [$loan['id']]) : 0;
+        $need = $cover > 0 ? Calc::pct((int)($loan['approved_principal'] ?: $loan['amount_requested']), $cover * 100) : 0;
+        if ($sec > 0 && $cover > 0 && $worth < $need) $out[4] = ['state' => 'blocked', 'issues' => ['The loan product needs security worth at least ' . $cover . '% of the loan (' . ugx($need) . '); accepted security is worth ' . ugx($worth) . '.'], 'note' => ''];
+        elseif ($sec > 0) $out[4] = ['state' => 'done', 'issues' => [], 'note' => ''];
         elseif ($pol === 'required') {
             if (!empty($loan['collateral_na_reason']) && self::exceptionsAllowed()) $out[4] = ['state' => 'na', 'issues' => [], 'note' => 'Authorised exception: ' . $loan['collateral_na_reason']];
             else $out[4] = ['state' => 'blocked', 'issues' => [$pend ? 'Security has been proposed but not yet accepted.' : 'The loan product requires accepted security; none has been recorded.'], 'note' => ''];

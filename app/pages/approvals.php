@@ -84,16 +84,17 @@ if ($id) {
     if (!$own) {
         $def = Loans::defaultTerms($l);
         $cur = $isAdjust ? ['approved_principal' => $l['approved_principal'], 'rate_bp' => $l['rate_bp'], 'processing_bp' => $l['processing_fee_bp'], 'application_fee' => $l['application_fee'],
-            'inspection_fee' => $l['inspection_fee'], 'other_fees' => $l['other_fees'], 'fees_deducted' => (bool)$l['fees_deducted'], 'months' => $l['period_months']] : $def;
+            'inspection_fee' => $l['inspection_fee'], 'other_fees' => (int)$l['other_fees'] - (int)$l['insurance_fee'], 'insurance_bp' => (int)$l['insurance_fee_bp'], 'fees_deducted' => (bool)$l['fees_deducted'], 'months' => $l['period_months']] : $def;
         echo '<div class="grid g2"><div class="card"><h2>Approve</h2>';
         form_open(url('approvals', ['id' => $id]), ['attrs' => 'id="approve-form" style="grid-template-columns:1fr 1fr"']);
         field('decision', '', ['type' => 'hidden', 'value' => 'approve']);
         field('approved_principal', 'Approved amount (UGX)', ['type' => 'money', 'value' => $cur['approved_principal'], 'required' => true]);
         field('months', 'Period (months)', ['type' => 'number', 'value' => $cur['months'], 'attrs' => 'min="1" max="60"']);
-        field('rate_pct', 'Interest rate (% per month, flat)', ['value' => bp_to_pct((int)$cur['rate_bp'])]);
+        field('rate_pct', 'Interest rate (% per month, ' . strtolower(Products::METHODS[$def['method']] ?? 'flat') . ')', ['value' => bp_to_pct((int)$cur['rate_bp']), 'help' => $def['method'] === 'fixed' ? 'This loan carries a fixed interest of ' . ugx($def['fixed']) . ' whatever the rate.' : (isset(Products::METHOD_HELP[$def['method']]) ? Products::METHOD_HELP[$def['method']] : '')]);
         field('processing_pct', 'Processing fee (%)', ['value' => bp_to_pct((int)$cur['processing_bp'])]);
         field('application_fee', 'Application fee (UGX)', ['type' => 'money', 'value' => $cur['application_fee']]);
         field('inspection_fee', 'Inspection fee (UGX)', ['type' => 'money', 'value' => $cur['inspection_fee'], 'help' => 'Allowed: ' . num(setting_int('inspection_fee_min')) . ' – ' . num(setting_int('inspection_fee_max'))]);
+        field('insurance_pct', 'Insurance fee (% of the approved amount)', ['value' => bp_to_pct((int)($cur['insurance_bp'] ?? 0))]);
         field('other_fees', 'Other authorized deductions (UGX)', ['type' => 'money', 'value' => $cur['other_fees']]);
         field('other_fees_note', 'Describe other deductions', []);
         field('fees_deducted', 'Fees are deducted from the principal at disbursement', ['type' => 'checkbox', 'value' => $cur['fees_deducted'] ? '1' : '0', 'span' => 2]);

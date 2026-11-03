@@ -66,6 +66,8 @@ final class Loans
         if ($product) {
             must((int)$product['active'] === 1 || ($id && (int)val('SELECT product_id FROM loans WHERE id = ?', [$id]) === (int)$product['id']), 'This loan product is no longer available.');
             Products::check($product, $amount, $months);
+            $why = Products::eligibility($product, $client, $id);
+            must(!$why, 'The client is not eligible for ' . $product['name'] . ': ' . implode('; ', $why) . '.');
         }
         $data = [
             'product_id' => $product ? (int)$product['id'] : null,
@@ -204,6 +206,8 @@ final class Loans
             'fees_deducted' => setting('fees_deducted') === '1',
             'months' => (int)$loan['period_months'],
             'method' => $pr ? $pr['interest_method'] : setting('interest_method'),
+            'fixed' => $pr ? (int)$pr['fixed_interest'] : 0,
+            'insurance_bp' => $pr ? (int)$pr['insurance_fee_bp'] : 0,
         ];
     }
 
@@ -231,7 +235,7 @@ final class Loans
         $d = self::defaultTerms($loan);
         $principal = $approved ? (int)$loan['approved_principal'] : (int)$loan['amount_requested'];
         $months = max(1, (int)$loan['period_months']);
-        $interest = $approved ? (int)$loan['interest_amount'] : Calc::terms($principal, $d['rate_bp'], $months, 0, 0, 0, 0, false, $d['method'], $loan['frequency'])['interest'];
+        $interest = $approved ? (int)$loan['interest_amount'] : Calc::terms($principal, $d['rate_bp'], $months, 0, 0, 0, 0, false, $d['method'], $loan['frequency'], $d['fixed'])['interest'];
         $monthly = (int)ceil(($principal + $interest) / $months);
         $assess = self::latestAssessment((int)$loan['id']);
         $income = (int)$loan['monthly_income']; $expenses = (int)$loan['monthly_expenses'];
@@ -265,6 +269,9 @@ final class Loans
         $appFee = parse_money($in['application_fee'] ?? '0', 'Application fee', true);
         $inspFee = parse_money($in['inspection_fee'] ?? '0', 'Inspection fee', true);
         $other = parse_money($in['other_fees'] ?? '0', 'Other fees', true);
+        $insBp = pct_to_bp($in['insurance_pct'] ?? bp_to_pct($def['insurance_bp']));
+        must($insBp >= 0 && $insBp <= 2000, 'The insurance fee must be between 0% and 20%.');
+        $insurance = Calc::pct($principal, $insBp);
         $months = (int)($in['months'] ?? $def['months']);
         $deducted = !empty($in['fees_deducted']);
         must($inspFee >= setting_int('inspection_fee_min') && $inspFee <= setting_int('inspection_fee_max'), 'Inspection fee is outside the configured range.');
@@ -272,24 +279,24 @@ final class Loans
         $comments = trim($in['comments'] ?? '');
         $reason = trim($in['change_reason'] ?? '');
         $changed = $principal !== (int)$def['approved_principal'] || $rateBp !== $def['std_rate_bp']
-            || $procBp !== $def['processing_bp'] || $appFee !== $def['application_fee'];
+            || $procBp !== $def['processing_bp'] || $appFee !== $def['application_fee'] || $insBp !== $def['insurance_bp'];
         must(!$changed || $reason !== '' || $isAdjust, 'A reason is required when the approved amount or standard terms differ from the recommendation/defaults.');
         must(!$isAdjust || $reason !== '', 'A reason is required to adjust approved terms.');
         $method = $def['method'];
-        $t = Calc::terms($principal, $rateBp, $months, $procBp, $appFee, $inspFee, $other, $deducted, $method, $l['frequency']);
+        $t = Calc::terms($principal, $rateBp, $months, $procBp, $appFee, $inspFee, $other + $insurance, $deducted, $method, $l['frequency'], $def['fixed']);   // insurance is carried with the other deductions so every total and report includes it
         $br = (int)$l['branch_id'];
         Approvals::assert('loan', $principal, $br, 'loan');          // escalation: above the Branch Manager limit only the COO may approve
         $bd = reporting_date($br);
-        $penalty = [
+        $penalty = Products::penaltyTerms(Products::get((int)($l['product_id'] ?? 0))) ?? [
             'enabled' => setting('penalty_enabled') === '1', 'rate_bp' => pct_to_bp(setting('penalty_rate_pct')), 'basis' => setting('penalty_basis'),
             'compound' => setting('penalty_compound') === '1', 'cap_bp' => pct_to_bp(setting('penalty_cap_pct')), 'grace_days' => setting_int('penalty_grace_days'),
         ];
-        tx(function () use ($id, $l, $t, $bd, $penalty, $in, $comments, $reason, $assess, $isAdjust, $months, $deducted, $procBp, $method) {
+        tx(function () use ($id, $l, $t, $bd, $penalty, $in, $comments, $reason, $assess, $isAdjust, $months, $deducted, $procBp, $method, $insBp, $insurance) {
             $expiry = Calc::addWorkingDays($bd, setting_int('offer_validity_days'), fn($d) => is_working_day($d, (int)$l['branch_id']));
             update('loans', [
                 'approved_version' => (int)$l['app_version'], 'relied_on' => Workflow::reliedOn($l), 'return_stage' => null,
                 'approved_principal' => $t['principal'], 'rate_bp' => $t['rate_bp'], 'interest_method' => $method,
-                'interest_amount' => $t['interest'], 'processing_fee_bp' => $procBp, 'processing_fee' => $t['processing_fee'],
+                'interest_amount' => $t['interest'], 'processing_fee_bp' => $procBp, 'processing_fee' => $t['processing_fee'], 'insurance_fee_bp' => $insBp, 'insurance_fee' => $insurance,
                 'application_fee' => $t['application_fee'], 'inspection_fee' => $t['inspection_fee'], 'other_fees' => $t['other_fees'],
                 'other_fees_note' => trim($in['other_fees_note'] ?? '') ?: null, 'fees_deducted' => $deducted ? 1 : 0,
                 'total_fees' => $t['total_fees'], 'net_disbursement' => $t['net_disbursement'], 'total_contractual' => $t['total_contractual'],
