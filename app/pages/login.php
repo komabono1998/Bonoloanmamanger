@@ -23,10 +23,12 @@ if (is_post()) {
             redirect(url('login'));
         }
         unset($_SESSION['mfa_uid']);
+        if (tenant()) Tenancy::adoptOwnCode(tenant());
+        if (tenant() && ($m = Tenancy::recordMatches(tenant())) === false) throw new AppError('This organisation\'s record does not match its code. Ask your administrator to check it under Administration \u2192 Organisations.');
         $r = attempt_login(post('username'), $_POST['password'] ?? '');
         if ($r === 'fail' && trim((string)post('org')) === '' && str_contains((string)post('username'), '@') && Tenancy::emailDiscovery()) {
             $hits = Tenancy::organisationsForCredentials((string)post('username'), $_POST['password'] ?? '');
-            if (count($hits) > 1) throw new AppError('Your email address is used in more than one organisation: ' . implode(', ', array_map(fn($t) => $t['name'] . ' (' . $t['slug'] . ')', $hits)) . '. Type the organisation code of the one you want, then sign in again.');
+            if (count($hits) > 1) throw new AppError('Your email address is used in more than one organisation: ' . implode(', ', array_map(fn($t) => $t['name'] . ' (' . $t['org_code'] . ')', $hits)) . '. Type the organisation code of the one you want, then sign in again.');
             if (count($hits) === 1) {
                 tenant_use($hits[0]);
                 setcookie('bono_org', $hits[0]['slug'], ['expires' => time() + 86400 * 365, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => request_is_https()]);
@@ -60,8 +62,8 @@ if (is_post()) {
       <?php if (!$fresh): ?>
         <div id="org-field"<?= $orgShown ? '' : ' hidden' ?>>
           <label for="lf-org">Organisation code :</label>
-          <input id="lf-org" type="text" name="org" value="<?= e(tenant_slug() ?: (string)get('org')) ?>" placeholder="Leave blank for <?= e($GLOBALS['__tenant'] ? 'the main organisation' : business_name()) ?>" autocapitalize="none" spellcheck="false" autocomplete="organization"<?= $orgShown ? '' : ' disabled' ?>>
-          <small class="muted">The short code your organisation gave you, for example <b>acme-finance</b>.</small>
+          <input id="lf-org" type="text" name="org" value="<?= e(tenant() ? org_code() : (string)get('org')) ?>" placeholder="e.g. <?= e(Tenancy::primaryCode() ?: 'ABC-7KQ3') ?>  (or leave blank for <?= e(business_name_primary()) ?>)" autocapitalize="none" spellcheck="false" autocomplete="organization"<?= $orgShown ? '' : ' disabled' ?>>
+          <small class="muted">The code your organisation gave you, like <b>ABC-7KQ3</b>. Find it in the menu under Organisation code after signing in.</small>
         </div>
         <?php if (Tenancy::listVisible() && count($dir = Tenancy::directory()) > 1): ?>
           <div class="org-switch"><button type="button" class="linkbtn" data-org-list><?= icon('layers', 14) ?> Show organisation codes</button></div>

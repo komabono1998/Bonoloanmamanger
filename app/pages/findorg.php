@@ -4,7 +4,7 @@ $title = 'Find my organisation';
 post_action(function () {
     $email = trim((string)post('email'));
     if (Tenancy::lookupAllowed() && ($orgs = Tenancy::orgsForEmail($email))) {
-        $list = ''; foreach ($orgs as [$n, $c]) $list .= '<li><b>' . e($n) . '</b> &mdash; code: <b>' . ($c === '' ? 'leave blank' : e($c)) . '</b> &nbsp; <a href="' . e(app_url('login', $c === '' ? [] : ['org' => $c])) . '">Sign in</a></li>';
+        $list = ''; foreach ($orgs as [$n, $c]) $list .= '<li><b>' . e($n) . '</b> &mdash; code: <b>' . e($c) . '</b> &nbsp; <a href="' . e(app_url('login', ['org' => $c])) . '">Sign in</a></li>';
         try { send_mail($email, 'Your organisation sign-in code', mail_template('Your organisation code', '<p>This is where your account is:</p><ul>' . $list . '</ul><p>On the sign-in page type the code, then your own username (or this email address) and password.</p>')); } catch (Throwable $e) { error_log('Find org mail: ' . $e->getMessage()); }
     }
     return ['If that address belongs to a user, an email with the organisation code and a sign-in link has been sent.', url('login')];   // always the same answer: nobody can use this to find out who has an account

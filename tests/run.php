@@ -2219,7 +2219,7 @@ eq(Tenancy::resolve(''), null, 'an empty code finds nothing (the main organisati
 
 
 $dirOrgs = Tenancy::directory();
-ok(count($dirOrgs) >= 2 && $dirOrgs[0][1] === '' && in_array(['Acme Finance', 'acme-finance'], $dirOrgs, true), 'the sign-in page can list every organisation with its code, the main one first with a blank code');
+ok(count($dirOrgs) >= 2 && $dirOrgs[0][1] === Tenancy::primaryCode() && preg_match('/^[A-Z]{3}-[A-Z2-9]{4}$/', $dirOrgs[0][1]) === 1 && in_array(['Acme Finance', Tenancy::find('acme-finance')['org_code']], $dirOrgs, true), 'the sign-in page can list every organisation with its own unique code, the main one first');
 
 
 // ============================================================ MFA can be switched off
@@ -2237,9 +2237,9 @@ section('Find my organisation: by e-mail, never revealing who has an account');
 tenant_use(null);
 q("UPDATE users SET email = 'lo.mobile@example.test' WHERE username = 'lo'");
 $fo = Tenancy::orgsForEmail('Lo.Mobile@Example.test');
-ok(count($fo) === 1 && $fo[0][1] === '', 'an address in the main organisation returns it with a blank code');
+ok(count($fo) === 1 && $fo[0][1] === Tenancy::primaryCode(), 'an address in the main organisation returns it with its code');
 $fa = Tenancy::orgsForEmail('ann@acme.test');
-eq(array_map(fn($x) => $x[1], $fa), ['acme-finance'], 'an address in another organisation returns that organisation\'s code');
+eq(array_map(fn($x) => $x[1], $fa), [Tenancy::find('acme-finance')['org_code']], 'an address in another organisation returns that organisation\'s code');
 eq(Tenancy::orgsForEmail('nobody@nowhere.test'), [], 'an unknown address returns nothing');
 eq(Tenancy::orgsForEmail('not an email'), [], 'something that is not an e-mail address returns nothing');
 eq(tenant_slug(), '', 'the lookup leaves the request bound to the organisation it started in');
@@ -2267,6 +2267,27 @@ $sl = Tenancy::create('Trusted Org', 'trusted-org', 'Tee Admin', 'teeadmin', 'te
 $tt = Tenancy::find('trusted-org'); $GLOBALS['__tenantDbs'][] = $tt['db_name'];
 tenant_use($tt); eq((int)val("SELECT must_change_password FROM users WHERE username = 'teeadmin'"), 1, 'an administrator created by the system administrator must choose their own password at first sign-in'); tenant_use(null);
 as_('admin', $A);
+
+
+// ============================================================ unique organisation codes
+section('Organisation codes: unique, permanent, matched to each organisation\'s own record');
+tenant_use(null);
+$pc = Tenancy::primaryCode();
+ok(preg_match('/^[A-Z]{3}-[A-Z2-9]{4}$/', $pc) === 1, 'the main organisation has a code of the form ABC-7KQ3 (' . $pc . ')');
+eq(Tenancy::primaryCode(), $pc, 'the code never changes once made');
+$acme = Tenancy::find('acme-finance');
+ok(preg_match('/^[A-Z]{3}-[A-Z2-9]{4}$/', (string)$acme['org_code']) === 1 && $acme['org_code'] !== $pc, 'every other organisation has its own different code');
+$gen = []; for ($i = 0; $i < 200; $i++) $gen[] = Tenancy::newCode('Test Organisation');
+eq(count(array_unique($gen)), 200, 'generated codes are all different');
+ok(!array_filter($gen, fn($c) => preg_match('/[01OIL]/', substr($c, 4))), 'codes avoid look-alike characters (0, O, 1, I, L)');
+eq(Tenancy::resolve(strtolower(str_replace('-', ' ', $acme['org_code'])))['slug'] ?? null, 'acme-finance', 'a code works however it is typed: capitals, spaces or dashes');
+eq(Tenancy::resolve($acme['org_code'])['slug'] ?? null, 'acme-finance', 'the code finds its organisation');
+ok(Tenancy::isMainInput($pc) && Tenancy::isMainInput(strtolower($pc)) && !Tenancy::isMainInput($acme['org_code']), 'the main organisation is found by its own code, and not mistaken for another');
+Tenancy::ensureCodes();
+ok(Tenancy::recordMatches($acme) === true, 'the code in the registry equals the code stored inside the organisation\'s own database');
+ok(Tenancy::recordMatches(['org_code' => 'ZZZ-0000'] + $acme) === false, 'a record that does not match its code is detected');
+tenant_use($acme); eq(org_code(), $acme['org_code'], 'inside an organisation, org_code() is that organisation\'s code'); tenant_use(null);
+eq(org_code(), $pc, 'and in the main organisation it is the main code');
 
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";

@@ -12,7 +12,7 @@ if ($enabled) post_action(function () {
         array_map('clean', array_intersect_key($_POST, array_flip(['business_address', 'business_city', 'business_phone', 'business_email', 'registration_no', 'tax_id', 'interest_rate_pct', 'processing_fee_pct']))));
     $email = clean(post('email'));
     if ($email !== '' && mail_configured()) {   // a copy of the code in their inbox, in case the screen is closed
-        try { send_mail($email, 'Your organisation code for ' . clean(post('name')), mail_template('Your organisation is ready', '<p>Your sign-in code is <b style="font-size:1.3em">' . e($slug) . '</b>.</p><p>Staff type this code on the sign-in page, then their own username and password.</p>', 'Sign in', app_url('login', ['org' => $slug]))); } catch (Throwable $e) { error_log('Org code mail: ' . $e->getMessage()); }
+        try { send_mail($email, 'Your organisation code for ' . clean(post('name')), mail_template('Your organisation is ready', '<p>Your sign-in code is <b style="font-size:1.3em">' . e((string)Tenancy::find($slug)['org_code']) . '</b>.</p><p>Staff type this code on the sign-in page, then their own username and password.</p>', 'Sign in', app_url('login', ['org' => (string)Tenancy::find($slug)['org_code']]))); } catch (Throwable $e) { error_log('Org code mail: ' . $e->getMessage()); }
     }
     return [null, url('register', ['created' => $slug])];
 });
@@ -25,11 +25,11 @@ $created = $enabled ? Tenancy::find(strtolower(trim((string)get('created')))) : 
     <div class="notice info" style="text-align:center">Your organisation <b><?= e($created['name']) ?></b> is ready.</div>
     <div class="org-code-card">
       <small>Your organisation code</small>
-      <div class="org-code" id="org-code"><?= e($created['slug']) ?></div>
-      <button type="button" class="btn" data-copy="<?= e($created['slug']) ?>"><?= icon('clipboard', 15) ?> Copy code</button>
+      <div class="org-code" id="org-code"><?= e($created['org_code']) ?></div>
+      <button type="button" class="btn" data-copy="<?= e($created['org_code']) ?>"><?= icon('clipboard', 15) ?> Copy code</button>
     </div>
     <p class="muted" style="text-align:center">Write this code down. Everyone in <b><?= e($created['name']) ?></b> types it on the sign-in page, then their own username and password. You can see it again any time under <b>My account &amp; security</b> and <b>Settings &rarr; Institution profile</b>, and on the sign-in page under "Show organisation codes".</p>
-    <p style="text-align:center"><a class="btn primary" href="<?= e(url('login', ['org' => $created['slug']])) ?>">Continue to sign in</a></p>
+    <p style="text-align:center"><a class="btn primary" href="<?= e(url('login', ['org' => $created['org_code']])) ?>">Continue to sign in</a></p>
   <?php elseif (!$enabled): ?>
     <div class="notice">Self-service registration is switched off on this installation. Ask the platform administrator to create your organisation.</div>
     <p style="text-align:center"><a class="btn" href="<?= e(url('login')) ?>">Back to sign in</a></p>
@@ -38,7 +38,7 @@ $created = $enabled ? Tenancy::find(strtolower(trim((string)get('created')))) : 
   <?php form_open(null) ?>
     <h3 class="full">Organisation</h3>
     <?php field('name', 'Organisation name', ['required' => true, 'span' => 2, 'attrs' => 'autofocus data-slug-source']); ?>
-    <?php field('slug', 'Organisation code', ['help' => 'Staff type this when signing in. 3-24 lowercase letters, numbers or dashes. Leave blank to use the name.', 'attrs' => 'data-slug-target autocapitalize="none" spellcheck="false"']); ?>
+    <?php field('slug', 'Short name (optional)', ['help' => 'Used in web addresses. Your organisation code, which staff type to sign in, is generated for you.', 'attrs' => 'data-slug-target autocapitalize="none" spellcheck="false"']); ?>
     <?php field('registration_no', 'Registration number'); field('tax_id', 'Tax ID (TIN)'); field('business_phone', 'Telephone'); field('business_email', 'Organisation email'); ?>
     <?php field('business_address', 'Address', ['span' => 2]); field('business_city', 'Town / district'); ?>
     <?php field('interest_rate_pct', 'Interest rate (% per month)', ['placeholder' => 'e.g. 20', 'help' => 'Optional; changeable later in Settings.']); field('processing_fee_pct', 'Processing fee (%)', ['placeholder' => 'e.g. 3']); ?>

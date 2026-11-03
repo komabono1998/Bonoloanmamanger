@@ -38,6 +38,80 @@ final class Tenancy
 {
     private const RESERVED = ['default', 'admin', 'api', 'www', 'app', 'login', 'register', 'setup', 'support', 'system', 'bono', 'root', 'test'];
 
+    // ------------------------------------------------------------------ the organisation code
+    private const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // no 0/O/1/I/L: nothing to misread on a phone screen
+
+    /** Letters and digits only, capitals: how a typed code is compared (EMG-7KQ3, emg 7kq3 and EMG7KQ3 are the same code). */
+    public static function normalizeCode(string $s): string { return strtoupper(preg_replace('/[^A-Za-z0-9]+/', '', $s)); }
+
+    /** A new code such as EMG-7KQ3: up to three letters from the name, then four random characters. Not used by any other organisation. */
+    public static function newCode(string $name): string
+    {
+        $letters = strtoupper(preg_replace('/[^A-Za-z]/', '', implode('', array_map(fn($w) => substr($w, 0, 1), preg_split('/\s+/', trim($name)) ?: []))));
+        if (strlen($letters) < 3) $letters = strtoupper(substr(preg_replace('/[^A-Za-z]/', '', $name) . 'ORG', 0, 3));
+        $prefix = substr($letters, 0, 3);
+        $taken = self::inPrimary(fn() => array_merge(array_column(rows('SELECT org_code FROM tenants WHERE org_code IS NOT NULL'), 'org_code'), [(string)val("SELECT value FROM settings WHERE key = 'org_code'")]));
+        $taken = array_map([self::class, 'normalizeCode'], $taken);
+        do {
+            $tail = ''; for ($i = 0; $i < 4; $i++) $tail .= self::CODE_CHARS[random_int(0, strlen(self::CODE_CHARS) - 1)];
+            $code = $prefix . '-' . $tail;
+        } while (in_array(self::normalizeCode($code), $taken, true));
+        return $code;
+    }
+
+    /** The main organisation's code. Made the first time it is needed and then never changed. */
+    public static function primaryCode(): string
+    {
+        return (string)self::inPrimary(function () {
+            $c = (string)val("SELECT value FROM settings WHERE key = 'org_code'");
+            if ($c !== '' || !is_installed()) return $c;
+            $c = self::newCode(business_name());
+            q("INSERT INTO settings(key, value, updated_at) VALUES ('org_code', ?, ?) ON CONFLICT(key) DO NOTHING", [$c, now()]);
+            $GLOBALS['__settings_dirty'] = true;
+            return (string)val("SELECT value FROM settings WHERE key = 'org_code'");
+        });
+    }
+
+    /** Give every organisation its code and make sure each organisation's own database carries the same code, so the registry and the data always agree. */
+    public static function ensureCodes(): void
+    {
+        self::primaryCode();
+        $keepUser = $GLOBALS['__user'] ?? null; $orig = tenant();
+        foreach (self::all() as $t) {
+            if ($t['status'] === 'failed') continue;
+            try {
+                tenant_use($t);
+                if ((string)val("SELECT value FROM settings WHERE key = 'org_code'") === '') q("INSERT INTO settings(key, value, updated_at) VALUES ('org_code', ?, ?) ON CONFLICT(key) DO NOTHING", [$t['org_code'], now()]);
+            } catch (Throwable $e) { /* an unreadable organisation is reported on the Organisations page */ }
+        }
+        tenant_use($orig); $GLOBALS['__user'] = $keepUser;
+    }
+
+    /** Inside the organisation's own database: record its code there if it has none yet (organisations made before codes existed). */
+    public static function adoptOwnCode(array $t): void
+    {
+        try { if ((string)val("SELECT value FROM settings WHERE key = 'org_code'") === '' && !empty($t['org_code'])) q("INSERT INTO settings(key, value, updated_at) VALUES ('org_code', ?, ?) ON CONFLICT(key) DO NOTHING", [$t['org_code'], now()]); } catch (Throwable $e) { error_log($e->getMessage()); }
+    }
+
+    /** Does the code in the registry equal the code stored inside the organisation's own database? (null = cannot be read) */
+    public static function recordMatches(array $t): ?bool
+    {
+        $keepUser = $GLOBALS['__user'] ?? null; $orig = tenant();
+        try { tenant_use($t); $in = (string)val("SELECT value FROM settings WHERE key = 'org_code'"); return $in !== '' && self::normalizeCode($in) === self::normalizeCode((string)$t['org_code']); }
+        catch (Throwable $e) { return null; }
+        finally { tenant_use($orig); $GLOBALS['__user'] = $keepUser; }
+    }
+
+    /** Does what was typed name the MAIN organisation (by its code, its name or its institution code)? */
+    public static function isMainInput(string $input): bool
+    {
+        $n = self::normalizeCode($input);
+        if ($n === '') return false;
+        return (bool)self::inPrimary(function () use ($n) {
+            try { return is_installed() && in_array($n, array_filter([self::normalizeCode(self::primaryCode()), self::normalizeCode(business_name()), self::normalizeCode((string)setting('institution_code'))]), true); } catch (Throwable $e) { return false; }
+        });
+    }
+
     /** Every organisation in which this e-mail address belongs to an active user: [[name, code]]. Used only to e-mail the person their own codes. */
     public static function orgsForEmail(string $email): array
     {
@@ -48,7 +122,7 @@ final class Tenancy
         foreach ($all as $t) {
             try {
                 tenant_use($t);
-                if ((int)val("SELECT COUNT(*) FROM users WHERE status = 'active' AND lower(email) = ?", [$email])) $out[] = [business_name(), $t['slug'] ?? ''];
+                if ((int)val("SELECT COUNT(*) FROM users WHERE status = 'active' AND lower(email) = ?", [$email])) $out[] = [business_name(), $t ? $t['org_code'] : self::primaryCode()];
             } catch (Throwable $e) { /* an organisation that cannot be read is skipped */ }
         }
         tenant_use($orig);
@@ -78,8 +152,8 @@ final class Tenancy
     /** [name, code] for every active organisation; the main one has an empty code. */
     public static function directory(): array
     {
-        $out = [[business_name_primary(), '']];
-        foreach (self::all() as $t) if ($t['status'] === 'active') $out[] = [$t['name'], $t['slug']];
+        $out = [[business_name_primary(), self::primaryCode()]];
+        foreach (self::all() as $t) if ($t['status'] === 'active') $out[] = [$t['name'], $t['org_code']];
         return $out;
     }
 
@@ -128,6 +202,8 @@ final class Tenancy
     {
         $in = strtolower(trim($input));
         if ($in === '') return null;
+        $code = self::normalizeCode($in);
+        foreach (self::all() as $t) if ($t['status'] === 'active' && self::normalizeCode((string)$t['org_code']) === $code) return $t;   // the organisation code
         if ($t = self::find($in)) return $t;
         $flat = fn(string $s) => preg_replace('/[^a-z0-9]+/', '', strtolower($s));
         foreach (self::all() as $t) if ($t['status'] === 'active' && ($flat($t['name']) === $flat($in) || $flat($t['slug']) === $flat($in))) return $t;
@@ -144,7 +220,14 @@ final class Tenancy
 
     public static function all(): array
     {
-        return self::inPrimary(function () { try { return rows('SELECT * FROM tenants ORDER BY id'); } catch (Throwable $e) { return []; } });
+        return self::inPrimary(function () {
+            try {
+                $list = rows('SELECT * FROM tenants ORDER BY id');
+                $missing = false;
+                foreach ($list as $t) if (empty($t['org_code'])) { q('UPDATE tenants SET org_code = ? WHERE id = ?', [self::newCode($t['name']), $t['id']]); $missing = true; }
+                return $missing ? rows('SELECT * FROM tenants ORDER BY id') : $list;
+            } catch (Throwable $e) { return []; }
+        });
     }
 
     /** Is the primary organisation installed (so that new organisations are separate workspaces)? */
@@ -174,7 +257,8 @@ final class Tenancy
             must(!val('SELECT COUNT(*) FROM tenants WHERE slug = ?', [$slug]), 'That organisation code is already taken.');
             must($trusted || (int)val('SELECT COUNT(*) FROM tenants WHERE created_ip = ? AND created_at > ?', [$ip, date('Y-m-d H:i:s', time() - 3600)]) < 3, 'Too many organisations were created from this address recently. Try again later.');
         });
-        $row = ['slug' => $slug, 'name' => $name, 'driver' => db_driver(), 'status' => 'active', 'created_at' => now(), 'created_ip' => $ip];
+        $code = self::newCode($name);
+        $row = ['slug' => $slug, 'name' => $name, 'org_code' => $code, 'driver' => db_driver(), 'status' => 'active', 'created_at' => now(), 'created_ip' => $ip];
         if (db_is_pg()) {
             $row['db_name'] = 'bono_t_' . str_replace('-', '_', $slug);
             self::createPgDatabase($row['db_name']);
@@ -191,6 +275,7 @@ final class Tenancy
             tenant_use($t);
             migrate();
             $_SESSION = $_SESSION ?? [];
+            q("INSERT INTO settings(key, value, updated_at) VALUES ('org_code', ?, ?) ON CONFLICT(key) DO NOTHING", [$code, now()]);
             $uid = install_system($name, $adminName, $username, $password, $branchName ?: 'Head Office', $branchCode ?: 'HQ', $profile);
             if ($email !== '') q('UPDATE users SET email = ? WHERE id = ?', [$email, $uid]);
             if ($trusted) q('UPDATE users SET must_change_password = 1 WHERE id = ?', [$uid]);
@@ -234,7 +319,7 @@ function tenant_boot(): void
     $t = Tenancy::resolve($slug);
     if (!$t) {
         // the main organisation may also be named by its own name or code
-        try { if (is_installed() && $explicit && in_array(preg_replace('/[^a-z0-9]+/', '', $slug), [preg_replace('/[^a-z0-9]+/', '', strtolower(business_name())), preg_replace('/[^a-z0-9]+/', '', strtolower((string)setting('institution_code')))], true)) { if (isset($_COOKIE['bono_org'])) setcookie('bono_org', '', ['expires' => time() - 3600, 'path' => '/']); return; } } catch (Throwable $e) {}
+        try { if ($explicit && Tenancy::isMainInput($slug)) { if (isset($_COOKIE['bono_org'])) setcookie('bono_org', '', ['expires' => time() - 3600, 'path' => '/']); return; } } catch (Throwable $e) {}
         $GLOBALS['__tenant_unknown'] = $slug;
         return;
     }
@@ -247,4 +332,11 @@ function tenant_boot(): void
 function business_name_primary(): string
 {
     return in_primary(function () { try { return business_name(); } catch (Throwable $e) { return 'Main organisation'; } });
+}
+
+/** The public code of the organisation this request belongs to (what staff type to sign in). */
+function org_code(): string
+{
+    $t = tenant();
+    return $t ? (string)($t['org_code'] ?? '') : Tenancy::primaryCode();
 }

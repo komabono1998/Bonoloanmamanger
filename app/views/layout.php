@@ -53,7 +53,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
         <?php if (logo_url()): ?><img src="<?= e(logo_url()) ?>" alt="" class="logo"><?php else: ?><img src="<?= e(asset('bono-mark.png')) ?>" alt="" class="logo sys-mark"><?php endif; ?>
         <div><b><?= e(business_name()) ?></b><small><?= e(setting('business_tagline') ?: 'Loan Management System') ?></small></div>
     </a>
-      <div class="org-chip" title="Staff type this code on the sign-in page"><span>Organisation code</span><?php if (tenant_slug() !== ''): ?><b><?= e(tenant_slug()) ?></b><button type="button" class="chip-copy" data-copy="<?= e(tenant_slug()) ?>" aria-label="Copy organisation code"><?= icon('clipboard', 13) ?></button><?php else: ?><b>blank</b><small>main organisation</small><?php endif; ?></div>
+      <div class="org-chip" title="Staff type this code on the sign-in page"><span>Organisation code</span><b><?= e(org_code()) ?></b><button type="button" class="chip-copy" data-copy="<?= e(org_code()) ?>" aria-label="Copy organisation code"><?= icon('clipboard', 13) ?></button></div>
       <form class="side-search" method="get" action="<?= e(base_url() . '/index.php') ?>" role="search"><input type="hidden" name="p" value="search"><input type="search" name="q" placeholder="Search clients, loans, receipts…" aria-label="Search" autocomplete="off"></form>
       <nav>
         <?php
@@ -100,7 +100,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
     <a class="bell" href="<?= e(url('notifications')) ?>" title="Notifications"><?= icon('mail', 20) ?><?php if ($notifN): ?><span class="bell-n"><?= (int)$notifN ?></span><?php endif; ?></a>
     <button type="button" class="theme-btn" data-theme-toggle title="Switch between light and dark" aria-label="Switch between light and dark theme"><span class="i-sun"><?= icon('sun', 18) ?></span><span class="i-moon"><?= icon('moon', 18) ?></span></button>
     <details class="me"><summary><?= pfp(user_photo_map()[(int)uid()] ?? null, user()['full_name'], 38) ?><span class="me-t"><b><?= e(user()['full_name']) ?></b><small><?= e(user()['role']) ?><?= !empty(user()['staff_no']) ? ' · ' . e(user()['staff_no']) : '' ?></small><small class="sysdate" title="The system date moves on when End of Day is run"><?= icon('calendar', 11) ?> System date <b><?= e(system_date_label()) ?></b></small></span><?= icon('down', 16) ?></summary>
-      <div class="quick-menu"><div class="menu-org"><small>Organisation code</small><b><?= tenant_slug() !== '' ? e(tenant_slug()) : 'blank (main organisation)' ?></b></div><a href="<?= e(url('account')) ?>"><?= icon('user', 16) ?> My account &amp; security</a><a href="<?= e(url('logout')) ?>"><?= icon('logout', 16) ?> Sign out</a></div>
+      <div class="quick-menu"><div class="menu-org"><small>Organisation code</small><b><?= e(org_code()) ?></b></div><a href="<?= e(url('account')) ?>"><?= icon('user', 16) ?> My account &amp; security</a><a href="<?= e(url('logout')) ?>"><?= icon('logout', 16) ?> Sign out</a></div>
     </details>
   </header>
 
