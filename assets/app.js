@@ -210,6 +210,15 @@
     });
   });
 
+  // ---- sign-in page: "Sign in to a different organisation" reveals the organisation code field
+  document.querySelectorAll('[data-org-toggle]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var box = document.getElementById('org-field'), inp = document.getElementById('lf-org');
+      if (!box || !inp) return;
+      box.hidden = false; inp.disabled = false; inp.value = ''; b.parentNode.hidden = true; inp.focus();
+    });
+  });
+
   // ---- show / hide the password on the sign-in page
   document.querySelectorAll('[data-toggle-pw]').forEach(function (b) {
     b.addEventListener('click', function () { var i = b.parentNode.querySelector('input'); if (i) i.type = i.type === 'password' ? 'text' : 'password'; });

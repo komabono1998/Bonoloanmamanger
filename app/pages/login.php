@@ -46,9 +46,14 @@ if (is_post()) {
     <?php if (get('cancel')) { unset($_SESSION['mfa_uid']); redirect(url('login')); } ?>
   <?php else: ?>
     <?php form_open(null, ['attrs' => 'class="login-form"']) ?>
-      <?php if (!$fresh && (Tenancy::all() || tenant())): ?>
-        <label for="lf-org">Organisation code :</label>
-        <input id="lf-org" type="text" name="org" value="<?= e(tenant_slug() ?: (string)get('org')) ?>" placeholder="Leave blank for <?= e($GLOBALS['__tenant'] ? 'the main organisation' : business_name()) ?>" autocapitalize="none" spellcheck="false" autocomplete="organization">
+      <?php $orgShown = !$fresh && (Tenancy::all() || tenant() || get('org') !== null && get('org') !== ''); ?>
+      <?php if (!$fresh): ?>
+        <div id="org-field"<?= $orgShown ? '' : ' hidden' ?>>
+          <label for="lf-org">Organisation code :</label>
+          <input id="lf-org" type="text" name="org" value="<?= e(tenant_slug() ?: (string)get('org')) ?>" placeholder="Leave blank for <?= e($GLOBALS['__tenant'] ? 'the main organisation' : business_name()) ?>" autocapitalize="none" spellcheck="false" autocomplete="organization"<?= $orgShown ? '' : ' disabled' ?>>
+          <small class="muted">The short code your organisation gave you, for example <b>acme-finance</b>.</small>
+        </div>
+        <?php if (!$orgShown): ?><div class="org-switch"><span class="muted">Not with <?= e(business_name()) ?>?</span> <button type="button" class="linkbtn" data-org-toggle><?= icon('building', 14) ?> Sign in to a different organisation</button></div><?php endif; ?>
       <?php endif; ?>
       <label for="lf-user">Username :</label>
       <input id="lf-user" type="text" name="username" placeholder="Username, email or Staff ID" required autofocus autocomplete="username" value="<?= e((string)old('username', '')) ?>">
