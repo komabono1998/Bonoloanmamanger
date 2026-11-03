@@ -688,3 +688,4 @@ a.ov-tile:hover { text-decoration: none; transform: translateY(-1px); box-shadow
 }
 @media (max-width: 380px) { .kpis { grid-template-columns: 1fr; } .bottom-nav a, .bottom-nav button { font-size: .62rem; } }
 @media print { .bottom-nav { display: none !important; } body.app { padding-bottom: 0 !important; } }
+[hidden] { display: none !important; }
