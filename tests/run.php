@@ -2221,6 +2221,16 @@ eq(Tenancy::resolve(''), null, 'an empty code finds nothing (the main organisati
 $dirOrgs = Tenancy::directory();
 ok(count($dirOrgs) >= 2 && $dirOrgs[0][1] === '' && in_array(['Acme Finance', 'acme-finance'], $dirOrgs, true), 'the sign-in page can list every organisation with its code, the main one first with a blank code');
 
+
+// ============================================================ MFA can be switched off
+section('Multi-factor authentication switch');
+set_setting('mfa_required_roles', 'System Administrator,Branch Manager', 1);
+set_setting('mfa_enforced', '1', 1);
+ok(mfa_required_for(['role' => 'Branch Manager']), 'with enforcement on, a listed role must set up MFA');
+set_setting('mfa_enforced', '0', 1);
+ok(!mfa_required_for(['role' => 'Branch Manager']) && !mfa_required_for(['role' => 'System Administrator']), 'with enforcement off, nobody is forced to set it up');
+set_setting('mfa_enforced', '1', 1); set_setting('mfa_required_roles', '', 1);
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();

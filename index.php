@@ -136,7 +136,7 @@ try {
         }
         $pageFile = BASE_PATH . '/app/pages/' . $file . '.php';
         if (user() && password_change_locked() && !in_array($page, ['account', 'file'], true)) redirect(url('account'));
-        if (user() && !empty($_SESSION['mfa_enroll']) && !in_array($page, ['mfa', 'logout'], true)) {
+        if (user() && !empty($_SESSION['mfa_enroll']) && mfa_required_for(user()) && !in_array($page, ['mfa', 'logout'], true)) {
             flash('warn', 'Multi-factor authentication is required for your role. Please set it up to continue.');
             redirect(url('mfa'));
         }

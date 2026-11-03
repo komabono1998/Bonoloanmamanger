@@ -97,6 +97,7 @@ function log_login_event(?array $u, string $username, bool $ok, string $reason =
 
 function mfa_required_for(array $u): bool
 {
+    if (setting('mfa_enforced') === '0') return false;   // switched off in Settings: nobody is forced to set it up (people who turned it on keep using it)
     $roles = array_map('trim', explode(',', setting('mfa_required_roles')));
     return in_array($u['role'], $roles, true);
 }

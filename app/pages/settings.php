@@ -86,6 +86,7 @@ $GROUPS = [
         'password_complexity' => ['Strong passwords only', 'checkbox', 'Upper and lower case, a number and a symbol; common passwords, repeated characters and the person\'s own name are refused. Recommended ON.'], 'password_history' => ['Passwords that cannot be reused (0 = no check)', 'number'],
         'lockout_attempts' => ['Lock the account after this many failed sign-ins', 'number'], 'lockout_minutes' => ['Locked for (minutes)', 'number'],
         'temp_password_policy' => ['Temporary passwords (set by an administrator)', 'select', ['remind' => 'Everything works; remind the person to choose their own (recommended)', 'lock' => 'Lock the menu until they choose their own password']], 'temp_password_grace_days' => ['Days a temporary password may be used before the menu locks', 'number'],
+        'mfa_enforced' => ['Require multi-factor authentication', 'checkbox', 'ON (recommended): the roles below must set up a second sign-in step. OFF: nobody is forced to; anyone who already turned it on keeps using it. Turn it back ON before real use.'],
         'mfa_required_roles' => ['Roles that must use multi-factor authentication', 'roles', 'System Administrator is always included.'],
         'backup_dir' => ['Backup folder', 'text', 'Relative to the app folder, or an absolute path on a separate volume. (BACKUP_DIR in the environment overrides this.)'],
         'backup_auto_hours' => ['Automatic backup if the last one is older than (hours, 0 = off)', 'number'], 'backup_keep' => ['Daily backups to keep', 'number'],
