@@ -95,7 +95,7 @@ page_head($def['title'], $act, ReportCatalog::CATEGORIES[$def['cat']][0] . ' · 
 // ---- filters
 $pick = fn(array $keys) => array_diff_key($q, array_flip($keys));
 $offOpts = [];
-if ((str_contains($uses, 'o') || $app['officer']) && !portfolio_restricted()) foreach (rows("SELECT id, full_name FROM users WHERE role IN ('Loan Officer','Branch Manager','COO') ORDER BY full_name") as $u) $offOpts[$u['id']] = $u['full_name'];
+if ((str_contains($uses, 'o') || $app['officer']) && !portfolio_restricted()) foreach (rows("SELECT id, full_name FROM users WHERE role IN ('Loan Officer','Branch Manager','COO','System Administrator') ORDER BY full_name") as $u) $offOpts[$u['id']] = $u['full_name'];
 $scopes = [];
 if ((str_contains($uses, 'b') || $app['branch']) && count(accessible_branch_ids()) > 1) $scopes['branch'] = ['By branch', 'Branch', branch_options(), $p['branch'] ?: '', 'All my branches'];
 if ($offOpts) $scopes['officer'] = ['By loan officer', 'Loan officer', $offOpts, $p['officer'] ?: '', 'All loan officers'];
@@ -121,7 +121,7 @@ if ($scopes) {
     echo '</div></div></div>';
 }
 echo '<div class="qf-row"><div class="qf-label">' . ($periodic ? ($scopes ? '3' : '2') : ($scopes ? '2' : '1')) . ' · Narrow down</div><div class="qf-body"><div class="fgrid">';
-if ((str_contains($uses, 'c') || $app['cashier']) && !ReportEngines::ownCashierOnly()) { $o = []; foreach (rows("SELECT id, full_name FROM users WHERE role IN ('Cashier','Finance Officer','Finance Manager','Branch Manager') ORDER BY full_name") as $u) $o[$u['id']] = $u['full_name']; echo $selHtml('cashier', 'Cashier', $o, $p['cashier'] ?: ''); }
+if ((str_contains($uses, 'c') || $app['cashier']) && !ReportEngines::ownCashierOnly()) { $o = []; foreach (rows("SELECT id, full_name FROM users WHERE role IN ('Cashier','Finance Officer','Finance Manager','Branch Manager','System Administrator') ORDER BY full_name") as $u) $o[$u['id']] = $u['full_name']; echo $selHtml('cashier', 'Cashier', $o, $p['cashier'] ?: ''); }
 if (str_contains($uses, 'm') || $app['method']) echo $selHtml('method', 'Payment channel', array_combine(Payments::METHODS, Payments::METHODS), $p['method']);
 if (str_contains($uses, 'k') || $app['client']) echo $selHtml('client', 'Client', client_select_options(), $p['client'] ?: '');
 if (str_contains($uses, 'l') || $app['loan']) echo '<div class="fld"><label>Loan number</label><input type="text" name="loan" value="' . e($p['loan']) . '" placeholder="e.g. BLM-2026-000001"></div>';

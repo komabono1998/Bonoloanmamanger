@@ -91,6 +91,14 @@ function principal_roles(): array
     return ['Loan Officer', 'Finance Officer', 'Branch Manager', 'COO', 'System Administrator'];
 }
 
+/** The System Administrator is the super administrator: every permission in the system, including any added later. Keeps the role's stored rights in step with the code. */
+function sync_admin_role(): void
+{
+    $have = (int)val("SELECT COUNT(*) FROM role_permissions WHERE role = 'System Administrator'");
+    if ($have === count(all_permissions())) return;
+    foreach (all_permissions() as $p) q("INSERT INTO role_permissions(role, permission) VALUES ('System Administrator', ?) ON CONFLICT (role, permission) DO NOTHING", [$p]);
+}
+
 function default_role_permissions(): array
 {
     $d = [

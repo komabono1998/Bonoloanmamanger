@@ -2187,6 +2187,25 @@ if (db_driver() === 'sqlite') {
 }
 ok(is_file(BASE_PATH . '/assets/app.js') && str_contains(file_get_contents(BASE_PATH . '/assets/app.js'), 'pg-size') && str_contains(file_get_contents(BASE_PATH . '/assets/app.js'), "e.key !== '/'"), 'long tables are paged and / jumps to the search box');
 
+
+// ============================================================ the System Administrator is the super administrator
+section('System Administrator: every right in the system');
+as_('admin', $A);
+sync_admin_role();
+eq((int)val("SELECT COUNT(*) FROM role_permissions WHERE role = 'System Administrator'"), count(all_permissions()), 'the stored rights of the System Administrator role cover every permission');
+eq(array_values(array_diff(all_permissions(), user_permissions())), [], 'the administrator holds every permission in the system');
+$cantDo = array_filter(all_permissions(), fn($p) => !can($p));
+eq(array_values($cantDo), [], 'can() says yes to every permission for the administrator');
+eq(Approvals::authority(), 'COO', 'the administrator carries the highest approval authority');
+eq(count(accessible_branch_ids()), (int)val('SELECT COUNT(*) FROM branches'), 'the administrator reaches every branch');
+$blockedReports = array_filter(ReportCatalog::all(), fn($r) => !empty($r['available']) && !report_allowed($r['id']));
+eq(array_values(array_map(fn($r) => $r['id'], $blockedReports)), [], 'the administrator can open every report');
+q("DELETE FROM role_permissions WHERE role = 'System Administrator' AND permission = 'loan.approve'");
+sync_admin_role();
+ok((bool)val("SELECT COUNT(*) FROM role_permissions WHERE role = 'System Administrator' AND permission = 'loan.approve'"), 'a right missing from the stored role is restored automatically');
+$offIds = array_column(rows("SELECT id FROM users WHERE role IN ('Loan Officer','Branch Manager','COO','System Administrator')"), 'id');
+ok(in_array((int)$U['admin'], array_map('intval', $offIds), true), 'the administrator can be chosen as a loan officer in lists and filters');
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();
