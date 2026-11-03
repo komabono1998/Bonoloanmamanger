@@ -15,6 +15,11 @@ if ($a === 'accept') post_action(function () use ($id) {
 if ($a === 'extend') post_action(function () use ($id) { Loans::extendOffer($id, clean(post('reason'))); return 'Offer validity extended.'; });
 if ($a === 'escalate') post_action(function () use ($id) { Loans::escalate($id, clean(post('reason'))); return 'Loan escalated to the COO.'; });
 if ($a === 'close') post_action(function () use ($id) { Loans::manualClose($id, clean(post('note'))); return 'Loan closed.'; });
+if ($a === 'early_settle') post_action(function () use ($id) { $po = LoanAccounts::earlySettle($id, post('reason')); return ['Rebate applied. The client now owes ' . ugx($po['settle']) . '; paying it in full closes the loan.', url('loan', ['id' => $id, 'tab' => 'account'])]; });
+if ($a === 'reschedule') post_action(function () use ($id) { LoanAccounts::reschedule($id, $_POST); return ['Loan rescheduled. The new schedule is on the Repayment schedule tab.', url('loan', ['id' => $id, 'tab' => 'schedule'])]; });
+if ($a === 'restructure') post_action(function () use ($id) { LoanAccounts::restructure($id, $_POST); return ['Loan restructured. The new schedule is on the Repayment schedule tab.', url('loan', ['id' => $id, 'tab' => 'schedule'])]; });
+if ($a === 'refinance') post_action(function () use ($id) { $n = LoanAccounts::startRefinance($id, $_POST); return ['Refinancing application created. Complete it and submit it like any other application.', url('loan', ['id' => $n])]; });
+if ($a === 'write_off') post_action(function () use ($id) { LoanAccounts::writeOff($id, clean(post('reason'))); return ['The loan has been written off.', url('loan', ['id' => $id, 'tab' => 'account'])]; });
 if ($a === 'waive') post_action(function () use ($id) {
     Loans::waive($id, post('component'), parse_money(post('amount'), 'Waiver amount'), clean(post('reason')));
     return 'Waiver recorded.';
@@ -116,6 +121,7 @@ page_head($loan['loan_no'], $act, $loan['client_name'] . ' · ' . $loan['client_
 if ($loan['escalated_at'] && in_array($st, ['Submitted', 'Under Review'], true)) echo '<div class="notice info"><b>Escalated to the COO</b> on ' . e(fmt_dt($loan['escalated_at'])) . ': ' . e($loan['escalation_note']) . '</div>';
 
 echo '<div class="kpis">'
+    . ($loan['disbursed_at'] || $st === 'Closed' ? kpi('Account status', badge(LoanAccounts::statusOf($loan)), 'account ' . ($loan['account_no'] ?: $loan['loan_no']) . ' · stored status ' . $st) : '')
     . kpi('Status', badge($st), 'stage: ' . Loans::stage($loan + ['kyc_status' => (string)val('SELECT kyc_status FROM clients WHERE id = ?', [$loan['client_id']])]))
     . kpi('Requested', ugx($loan['amount_requested']))
     . kpi('Approved principal', $loan['approved_principal'] ? ugx($loan['approved_principal']) : '—')
@@ -154,11 +160,21 @@ if ($wfh) {
 }
 echo '</div>';
 $tabs = ['overview' => 'Application', 'guarantors' => 'Guarantors', 'securities' => 'Security', 'documents' => 'Documents', 'schedule' => 'Repayment schedule', 'statement' => 'Statement', 'payments' => 'Payments', 'history' => 'History'];
+if ($loan['disbursed_at']) $tabs['account'] = 'Account & restructuring';
 tabs($tabs, $tab);
 
 // ------------------------------------------------------------------ overview
 if ($tab === 'overview') {
     $assess = Loans::latestAssessment($id);
+    if ($loan['disbursed_at']) {
+        $sm = LoanAccounts::summary($loan);
+        echo '<div class="card"><div class="card-h"><h2>Loan account ' . e($sm['account_no']) . '</h2>' . badge($sm['status']) . '</div>';
+        desc_list(['Customer' => '<a href="' . e(url('clients', ['a' => 'view', 'id' => $loan['client_id']])) . '">' . e($loan['client_name']) . ' (' . e($loan['client_no']) . ')</a>', 'Original principal' => ugx($sm['principal']), 'Interest' => ugx($sm['interest']),
+            'Total loan obligation' => '<b>' . ugx($sm['obligation']) . '</b>', 'Amount repaid' => ugx($sm['repaid']), 'Outstanding principal' => ugx($sm['principal_out']), 'Outstanding interest' => ugx($sm['interest_out']),
+            'Outstanding penalties' => ugx($sm['penalty_out']), 'Outstanding fees' => ugx($sm['fee_out']), 'Total outstanding' => '<b>' . ugx($sm['total_out']) . '</b>',
+            'Next repayment' => $sm['next_date'] ? e(fmt_date($sm['next_date'])) . ' · ' . ugx($sm['next_amount']) : '—', 'Maturity date' => e(fmt_date($sm['maturity']))], 3);
+        echo '<p>' . btn('Repayment schedule', url('loan', ['id' => $id, 'tab' => 'schedule']), 'sm') . ' ' . btn('Complete transaction history', url('loan', ['id' => $id, 'tab' => 'statement']), 'sm') . ' ' . btn('Account & restructuring', url('loan', ['id' => $id, 'tab' => 'account']), 'sm') . '</p></div>';
+    }
     echo '<div class="grid g2"><div class="card"><h2>Application</h2>';
     desc_list(['Loan number' => e($loan['loan_no']), 'Loan product' => e($loan['product_id'] ? (string)val('SELECT name FROM loan_products WHERE id = ?', [$loan['product_id']]) : 'General lending policy'), 'Application date' => e(fmt_date($loan['application_date'])), 'Officer' => e($loan['officer_name']), 'Purpose' => e($loan['purpose']),
         'Period' => e($loan['period_months'] . ' month(s), ' . $loan['frequency']), 'Requested disbursement' => e(fmt_date($loan['requested_disb_date'])),
@@ -263,6 +279,70 @@ if ($tab === 'overview') {
             if ($cl) { echo '<div class="card"><h2>Loan closure</h2>'; desc_list(['Closed on' => e(fmt_date($cl['closure_date'])), 'Closed by' => e($cl['full_name']), 'Final payment ref' => e($cl['final_payment_ref']), 'Waivers' => ugx($cl['waivers']), 'Statement' => e($cl['statement'])], 3);
                 echo '<p>' . btn('Loan clearance statement', url('print', ['doc' => 'clearance', 'id' => $id])) . '</p></div>'; }
         }
+    }
+}
+
+// ------------------------------------------------------------------ account and restructuring
+if ($tab === 'account' && $loan['disbursed_at']) {
+    $open = in_array($st, Loans::OPEN_STATUSES, true);
+    if ($open) {
+        $po = LoanAccounts::payoff($loan);
+        echo '<div class="card"><div class="card-h"><h2>Early settlement</h2>' . btn('Print settlement quote', url('print', ['doc' => 'payoff', 'id' => $id]), 'sm') . '</div>';
+        desc_list(['Principal' => ugx($po['principal']), 'Interest' => ugx($po['interest']), 'Penalties' => ugx($po['penalty']), 'Fees' => ugx($po['fee']), 'Total owed today' => '<b>' . ugx($po['total']) . '</b>',
+            'Unearned interest rebated' => $po['rebate'] ? '−' . ugx($po['rebate']) : '—', 'Settlement figure' => '<b>' . ugx($po['settle']) . '</b>'], 3);
+        echo '<p class="muted">As at ' . e(fmt_date($po['as_at'])) . '. Paying the settlement figure in full closes the loan. Loans charged on the balance (reducing balance, amortized) only owe interest up to today' . (setting('early_rebate_flat') === '1' ? '; flat-rate loans are treated the same way by the institution\'s policy' : '; flat-rate loans still owe the full interest') . '.</p>';
+        if ($po['rebate'] > 0 && can('loan.close')) {
+            form_open(url('loan', ['id' => $id, 'a' => 'early_settle']), ['attrs' => 'data-confirm="Apply the rebate? It is posted as a waiver and audited."']);
+            field('reason', 'Note (optional)', ['span' => 3]);
+            echo '<div class="form-actions">'; submit_btn('Apply the early-settlement rebate', 'primary'); echo '</div>'; form_close();
+        }
+        echo '</div>';
+    }
+    $hist = LoanAccounts::history($id);
+    echo '<div class="card"><h2>Rescheduling and restructuring history</h2>';
+    data_table(['effective_date' => ['Date', 'date'], 'kind' => 'What', 'old_due' => ['Old final date', 'date'], 'new_due' => ['New final date', 'date'], 'old_principal' => ['Principal before', 'money'], 'new_principal' => ['Principal after', 'money'],
+        'old_interest' => ['Interest before', 'money'], 'new_interest' => ['Interest after', 'money'], 'rate' => ['Rate', fn($r) => $r['old_rate_bp'] == $r['new_rate_bp'] ? e(bp_to_pct((int)$r['new_rate_bp'])) . '%' : e(bp_to_pct((int)$r['old_rate_bp'])) . '% → ' . e(bp_to_pct((int)$r['new_rate_bp'])) . '%'],
+        'reason' => 'Reason', 'full_name' => 'By'], $hist, ['class' => 'nofilter', 'empty' => 'This loan has not been rescheduled or restructured.']);
+    foreach (['refinances_loan_id' => 'This loan refinanced ', 'refinanced_by_loan_id' => 'This loan was refinanced by '] as $col => $txt) {
+        if ($loan[$col]) { $o = row('SELECT id, loan_no FROM loans WHERE id = ?', [$loan[$col]]); echo '<p>' . e($txt) . '<a href="' . e(url('loan', ['id' => $o['id']])) . '">' . e($o['loan_no']) . '</a>.</p>'; }
+    }
+    if ((int)$loan['write_off_amount'] > 0) echo '<div class="notice bad"><b>Written off</b> on ' . e(fmt_date($loan['write_off_date'])) . ': ' . ugx($loan['write_off_amount']) . ' (' . e((string)$loan['write_off_reason']) . ').</div>';
+    echo '</div>';
+    if ($open && can('loan.adjust')) {
+        echo '<div class="grid g2"><div class="card"><h2>Reschedule</h2><p class="muted">Give the client more time. The same principal and interest are spread over new dates; the old schedule is kept as history. Penalties keep their own rules.</p>';
+        form_open(url('loan', ['id' => $id, 'a' => 'reschedule']), ['attrs' => 'data-confirm="Reschedule this loan? The old schedule is replaced and the change is audited." style="grid-template-columns:1fr 1fr"']);
+        field('new_months', 'New final date: months from today', ['type' => 'number', 'attrs' => 'min="1" max="36"', 'required' => true]);
+        field('frequency', 'Repayment frequency', ['type' => 'select', 'options' => Products::FREQ, 'value' => $loan['frequency']]);
+        field('reason', 'Reason', ['span' => 2, 'required' => true]);
+        echo '<div class="form-actions">'; submit_btn('Reschedule', 'danger'); echo '</div>'; form_close();
+        echo '</div><div class="card"><h2>Restructure</h2><p class="muted">New terms on what is still owed: a new rate, method and period, with the interest re-worked on the balance. The penalty can be added to the principal.</p>';
+        form_open(url('loan', ['id' => $id, 'a' => 'restructure']), ['attrs' => 'data-confirm="Restructure this loan? Interest is recalculated and the change is audited." style="grid-template-columns:1fr 1fr"']);
+        field('rate_pct', 'New interest rate (% per month)', ['value' => bp_to_pct((int)$loan['rate_bp']), 'required' => true]);
+        field('method', 'Interest method', ['type' => 'select', 'options' => LoanAccounts::METHODS, 'value' => in_array($loan['interest_method'], array_keys(LoanAccounts::METHODS), true) ? $loan['interest_method'] : 'flat']);
+        field('new_months', 'New period (months from today)', ['type' => 'number', 'attrs' => 'min="1" max="36"', 'required' => true]);
+        field('frequency', 'Repayment frequency', ['type' => 'select', 'options' => Products::FREQ, 'value' => $loan['frequency']]);
+        field('capitalise_penalty', 'Add the outstanding penalty (' . num($bal['penalty']) . ') to the principal', ['type' => 'checkbox', 'span' => 2]);
+        field('reason', 'Reason', ['span' => 2, 'required' => true]);
+        echo '<div class="form-actions">'; submit_btn('Restructure', 'danger'); echo '</div>'; form_close();
+        echo '</div></div>';
+    }
+    if ($open && setting('refinance_allowed') === '1' && can('loan.create') && can('loan.adjust') && !$loan['refinanced_by_loan_id']) {
+        echo '<div class="card"><h2>Refinance</h2><p class="muted">Start a new loan application that pays off this loan from its proceeds. It goes through the normal approval and disbursement; this loan closes when the new one is released.</p>';
+        form_open(url('loan', ['id' => $id, 'a' => 'refinance']), ['attrs' => 'style="grid-template-columns:repeat(3,1fr)"']);
+        field('amount_requested', 'New loan amount (at least ' . num($bal['total']) . ')', ['type' => 'money', 'value' => $bal['total'], 'required' => true]);
+        field('period_months', 'Period (months)', ['type' => 'number', 'value' => max(1, (int)$loan['period_months']), 'attrs' => 'min="1" max="60"']);
+        field('product_id', 'Loan product', ['type' => 'select', 'options' => Products::options(), 'blank' => 'General lending policy']);
+        field('purpose', 'Note', ['span' => 3]);
+        echo '<div class="form-actions">'; submit_btn('Start the refinancing application'); echo '</div>'; form_close();
+        echo '</div>';
+    }
+    if ($open && can('loan.close')) {
+        $od = Loans::overdueInfo($loan)['days'];
+        echo '<div class="card"><h2>Write off</h2><p class="muted">Removes what is owed from the books as a loss. Needs authorization, and the loan must have been overdue for ' . (int)setting_int('writeoff_after_days') . ' days (this one: ' . $od . '). The balance is no longer chased or penalised; the amounts stay on record.</p>';
+        form_open(url('loan', ['id' => $id, 'a' => 'write_off']), ['attrs' => 'data-confirm="Write this loan off? It removes ' . e(ugx($bal['total'])) . ' from the books and cannot be undone."']);
+        field('reason', 'Reason and authority reference', ['span' => 3, 'required' => true]);
+        echo '<div class="form-actions">'; submit_btn('Write off ' . ugx($bal['total']), 'danger'); echo '</div>'; form_close();
+        echo '</div>';
     }
 }
 

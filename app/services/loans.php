@@ -502,11 +502,12 @@ final class Loans
                 insert('repayment_schedules', ['loan_id' => $id, 'version' => 1, 'installment_no' => $s['no'], 'due_date' => $s['due_date'],
                     'principal_due' => $s['principal'], 'interest_due' => $s['interest'], 'total_due' => $s['total'], 'status' => 'Current', 'created_at' => now()]);
             }
-            update('loans', ['disbursement_date' => $bd, 'due_date' => $due, 'disbursed_at' => now(), 'predisb_at' => now(), 'predisb_by' => uid(), 'updated_at' => now()], 'id = :id', ['id' => $id]);
+            update('loans', ['account_no' => make_number('account_prefix', 'account', true), 'disbursement_date' => $bd, 'due_date' => $due, 'disbursed_at' => now(), 'predisb_at' => now(), 'predisb_by' => uid(), 'updated_at' => now()], 'id = :id', ['id' => $id]);
             Workflow::log($id, 'Pre-disbursement checks', 'all checks passed', 'Disbursement ' . $did);
             self::setStatus($id, 'Active', 'Loan disbursed');
             audit('Loan disbursed', 'Disbursements', 'loan', $id, null, ['net' => $net, 'principal' => $l['approved_principal'], 'method' => $method, 'disbursement' => $did]);
             Sms::loanEvent('disbursed', $id);
+            LoanAccounts::settleRefinanced($l, $did, $net, $method, $ref);
             return $did;
         });
     }
@@ -570,7 +571,9 @@ final class Loans
         $sched = self::schedule((int)$loan['id']);
         $b = self::balances((int)$loan['id']);
         $assessed = (int)$loan['approved_principal'] + (int)$loan['interest_amount'];
-        $paidPI = max(0, $assessed - $b['principal'] - $b['interest']);
+        $paidPI = !empty($loan['schedule_from_ledger_id'])
+            ? max(0, -(int)val("SELECT COALESCE(SUM(amount),0) FROM loan_ledger WHERE loan_id = ? AND id > ? AND component IN ('principal','interest') AND type IN ('payment','payment_reversal','waiver')", [$loan['id'], $loan['schedule_from_ledger_id']]))
+            : max(0, $assessed - $b['principal'] - $b['interest']);
         $left = $paidPI;
         $cum = 0;
         $lastPay = null;

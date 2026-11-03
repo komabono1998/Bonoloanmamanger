@@ -143,6 +143,22 @@ switch ($doc) {
         doc_foot();
         break;
     }
+    case 'payoff': {
+        require_perm('loan.view');
+        $l = Loans::get($id);
+        must(in_array($l['status'], Loans::OPEN_STATUSES, true), 'A settlement quote is only for an open loan.');
+        $po = LoanAccounts::payoff($l);
+        audit('Settlement quote generated', 'Documents', 'loan', $id, null, $l['loan_no']);
+        doc_head('Settlement quote ' . $l['loan_no']);
+        echo '<div class="doc">'; doc_biz('EARLY SETTLEMENT QUOTE', 'Loan account ' . ($l['account_no'] ?: $l['loan_no']) . ' · valid on ' . fmt_date($po['as_at']));
+        echo kv(['Client' => $l['client_name'] . ' (' . $l['client_no'] . ')', 'Original principal' => ugx($l['approved_principal']), 'Maturity date' => fmt_date($l['due_date']), 'Status' => LoanAccounts::statusOf($l)]);
+        echo '<table><tr><th>Item</th><th class="r">UGX</th></tr><tr><td>Outstanding principal</td><td class="r">' . num($po['principal']) . '</td></tr><tr><td>Outstanding interest</td><td class="r">' . num($po['interest']) . '</td></tr>'
+            . '<tr><td>Outstanding penalties</td><td class="r">' . num($po['penalty']) . '</td></tr><tr><td>Outstanding fees</td><td class="r">' . num($po['fee']) . '</td></tr><tr><th>Total owed</th><th class="r">' . num($po['total']) . '</th></tr>'
+            . ($po['rebate'] ? '<tr><td>Less unearned interest rebated on early settlement</td><td class="r">' . num($po['rebate']) . '</td></tr>' : '') . '<tr><th>SETTLEMENT FIGURE</th><th class="r">' . num($po['settle']) . '</th></tr></table>'
+            . '<p>This figure is valid on ' . e(fmt_date($po['as_at'])) . ' only. Paying it in full closes the loan account.</p>' . sigs(['Prepared by', 'Client acknowledgement']) . '</div>';
+        doc_foot();
+        break;
+    }
     case 'voucher':
     case 'disbreceipt': {
         must(can('payment.view') || can('loan.disburse'), 'You do not have permission to perform this action.');
