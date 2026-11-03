@@ -166,6 +166,7 @@ final class Eod
                     catch (Throwable $e) { error_log('Next business day was not opened automatically: ' . $e->getMessage()); return ['ok' => true, 'message' => 'The next business day was not opened automatically (' . $e->getMessage() . ') - start it below.']; }
                 }
                 $nx = current_bd($branch);
+                try { Recovery::evaluatePromises($branch); } catch (Throwable $e) { error_log('Promise check: ' . $e->getMessage()); }
                 try { Sms::dailyRun($branch); } catch (Throwable $e) { error_log('SMS reminders: ' . $e->getMessage()); }
                 return ['ok' => true, 'message' => $nx ? 'The system date is now ' . fmt_date($nx) . '.' : 'Start the next business day when ready.'];
         }

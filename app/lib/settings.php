@@ -32,7 +32,7 @@ function setting_defaults(): array
         'guarantor_max_active' => '0',
         'client_categories' => '',
         'sms_enabled' => '0', 'sms_provider' => 'log', 'sms_username' => '', 'sms_api_key' => '', 'sms_sender' => '', 'sms_reminder_days' => '2',
-        'sms_tpl_approved' => '', 'sms_tpl_disbursed' => '', 'sms_tpl_payment' => '', 'sms_tpl_reminder' => '', 'sms_tpl_overdue' => '',
+        'sms_tpl_approved' => '', 'sms_tpl_disbursed' => '', 'sms_tpl_payment' => '', 'sms_tpl_reminder' => '', 'sms_tpl_overdue' => '', 'sms_tpl_guarantor' => '', 'sms_tpl_promise' => '',
         'backup_copy_dir' => '',
         // numbering
         'loan_prefix' => 'BLM',

@@ -6,13 +6,15 @@
  */
 final class Sms
 {
-    public const EVENTS = ['approved' => 'Loan approved', 'disbursed' => 'Loan released', 'payment' => 'Payment received', 'reminder' => 'Repayment reminder', 'overdue' => 'Overdue notice', 'test' => 'Test message'];
+    public const EVENTS = ['approved' => 'Loan approved', 'disbursed' => 'Loan released', 'payment' => 'Payment received', 'reminder' => 'Repayment reminder', 'overdue' => 'Overdue notice', 'guarantor' => 'Guarantor notice', 'promise' => 'Promise reminder', 'test' => 'Test message'];
     public const TEMPLATES = [
         'approved' => 'Dear {name}, your loan {loan_no} of UGX {amount} is approved. Total to repay UGX {total}. - {org}',
         'disbursed' => 'Dear {name}, loan {loan_no} of UGX {amount} has been released. Full repayment is due on {due_date}. - {org}',
         'payment' => 'Dear {name}, we received UGX {paid} on loan {loan_no}. Balance UGX {balance}. Thank you. - {org}',
         'reminder' => 'Dear {name}, UGX {balance} on loan {loan_no} falls due on {due_date}. Please pay on time. - {org}',
         'overdue' => 'Dear {name}, loan {loan_no} is overdue. Please pay UGX {balance} now to avoid penalties. - {org}',
+        'guarantor' => 'Dear {name}, you guaranteed loan {loan_no} of {borrower}. It is overdue by UGX {balance}. Please help the borrower to pay. - {org}',
+        'promise' => 'Dear {name}, you promised to pay on {promise_date} for loan {loan_no}. Balance UGX {balance}. - {org}',
     ];
 
     public static function enabled(): bool { return setting('sms_enabled') === '1'; }
@@ -66,6 +68,20 @@ final class Sms
         } catch (Throwable $e) { error_log('SMS not queued: ' . $e->getMessage()); }
     }
 
+    /** Tell a guarantor that the loan they stand behind is overdue. Returns false when SMS is off or the guarantor has no usable number. */
+    public static function guarantorNotice(int $loanId, int $guarantorId): bool
+    {
+        if (!self::enabled()) return false;
+        $l = row('SELECT l.*, c.full_name AS borrower FROM loans l JOIN clients c ON c.id = l.client_id WHERE l.id = ?', [$loanId]);
+        $g = row('SELECT * FROM guarantors WHERE id = ?', [$guarantorId]);
+        if (!$l || !$g) return false;
+        $bal = (int)val('SELECT COALESCE(SUM(amount),0) FROM loan_ledger WHERE loan_id = ?', [$loanId]);
+        $msg = self::render(self::template('guarantor'), ['name' => $g['first_name'], 'loan_no' => $l['loan_no'], 'borrower' => $l['borrower'], 'balance' => number_format($bal), 'org' => business_name()]);
+        $id = self::queue('guarantor', $g['phone'], $msg, (int)$l['client_id'], $loanId, (int)$l['branch_id']);
+        if ($id !== null) self::flushLater();
+        return $id !== null && (string)val('SELECT status FROM sms_outbox WHERE id = ?', [$id]) === 'Queued';
+    }
+
     /** Reminders for loans falling due soon and notices for overdue loans (run at End of Day, or by hand). Returns how many were queued. */
     public static function dailyRun(?int $branch = null): int
     {
@@ -76,6 +92,9 @@ final class Sms
         $n = 0;
         foreach (rows("SELECT l.id, l.due_date FROM loans l WHERE l.status = 'Active' AND l.due_date = ?" . $bw, [Calc::addDays($asOf, $days)]) as $l) {
             $before = (int)val('SELECT COUNT(*) FROM sms_outbox'); self::loanEvent('reminder', (int)$l['id'], [], 'reminder:' . $l['id'] . ':' . $l['due_date']); $n += (int)val('SELECT COUNT(*) FROM sms_outbox') > $before;
+        }
+        foreach (rows("SELECT a.id, a.loan_id, a.promise_date FROM collection_actions a JOIN loans l ON l.id = a.loan_id WHERE a.type = 'Promise to Pay' AND a.promise_status = 'Pending' AND a.promise_date = ? AND l.status IN ('Active','Overdue')" . $bw, [$asOf]) as $p) {
+            $before = (int)val('SELECT COUNT(*) FROM sms_outbox'); self::loanEvent('promise', (int)$p['loan_id'], ['promise_date' => fmt_date($p['promise_date'])], 'promise:' . $p['id']); $n += (int)val('SELECT COUNT(*) FROM sms_outbox') > $before;
         }
         $week = date('o-W', strtotime($asOf));
         foreach (rows("SELECT l.id FROM loans l WHERE l.status = 'Overdue'" . $bw) as $l) {
