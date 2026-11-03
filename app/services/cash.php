@@ -312,6 +312,7 @@ final class Cash
             ]);
             save_upload('receipt', 'expense', $id, 'expense_receipt', 'Receipt or invoice');
             audit('Expense recorded', 'Expenses', 'expense', $id, null, ugx($amount) . ' ' . $cat['name'], $desc, '', null, null, $branch);
+            if ($needsApproval) Notify::staff('expense.approve', $branch, 'approval', 'Expense waiting for approval', ugx($amount) . ' for ' . $cat['name'] . ': ' . $desc, ['cashbook', ['tab' => 'expenses']], 'expense', $id, 'exp:' . $id);
             if ($overBudget) flash('warn', 'This expense takes ' . $cat['name'] . ' over its budget for the month.');
             if ($needsApproval) {
                 flash('warn', 'Expense exceeds the routine limit of ' . ugx(setting_int('expense_approval_limit')) . ' and is awaiting approval by ' . Approvals::required('expense', $amount, $branch) . '.');

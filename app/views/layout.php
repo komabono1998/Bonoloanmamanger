@@ -1,12 +1,13 @@
 <?php
 /** Page chrome. Expects $content (HTML), $title, $layout, $page, $ROUTES. */
 $flashes = take_flash();
-$bd = null; $eodStatus = null; $branches = []; $inboxN = 0;
+$bd = null; $eodStatus = null; $branches = []; $inboxN = 0; $notifN = 0;
 if (is_installed() && user()) {
     try {
         $branches = branch_options();
         $bd = current_bd(); $eodStatus = $bd ? Eod::status($bd) : null;
         if (can_any('loan.approve|payment.reverse|expense.approve|till.reconcile|eod.approve|backup.authorize')) $inboxN = count(Approvals::inbox());
+        $notifN = Notify::unread();
     } catch (Throwable $e) {}
 }
 $pageTitle = ($title ? $title . ' · ' : '') . (is_installed() ? business_name() : 'Bono Loan Management System');
@@ -93,6 +94,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
     <?php if ($inboxN || can_any('loan.approve|payment.reverse|expense.approve|till.reconcile|eod.approve|backup.authorize')): ?>
       <a class="bell" href="<?= e(url('inbox')) ?>" title="My approvals"><?= icon('bell', 20) ?><?php if ($inboxN): ?><span class="bell-n"><?= (int)$inboxN ?></span><?php endif; ?></a>
     <?php endif; ?>
+    <a class="bell" href="<?= e(url('notifications')) ?>" title="Notifications"><?= icon('mail', 20) ?><?php if ($notifN): ?><span class="bell-n"><?= (int)$notifN ?></span><?php endif; ?></a>
     <details class="me"><summary><?= pfp(user_photo_map()[(int)uid()] ?? null, user()['full_name'], 38) ?><span class="me-t"><b><?= e(user()['full_name']) ?></b><small><?= e(user()['role']) ?><?= !empty(user()['staff_no']) ? ' · ' . e(user()['staff_no']) : '' ?></small><small class="sysdate" title="The system date moves on when End of Day is run"><?= icon('calendar', 11) ?> System date <b><?= e(system_date_label()) ?></b></small></span><?= icon('down', 16) ?></summary>
       <div class="quick-menu"><a href="<?= e(url('account')) ?>"><?= icon('user', 16) ?> My account &amp; security</a><a href="<?= e(url('logout')) ?>"><?= icon('logout', 16) ?> Sign out</a></div>
     </details>

@@ -2013,6 +2013,86 @@ ok(!in_array('user.manage', (default_role_permissions()['Loan Officer'] ?? []), 
 throws(fn() => assert_permission_boundaries('COO', ['user.manage']), 'reserved for the System Administrator', 'technical permissions cannot be handed to a business role');
 foreach (['System Administrator', 'Loan Officer', 'Finance Officer', 'Branch Manager', 'COO', 'Cashier', 'Auditor'] as $rname) ok(isset(role_descriptions()[$rname]) && strlen(role_descriptions()[$rname]) > 30, "the $rname role has a stated responsibility");
 
+
+// ============================================================ audit trail and transaction security
+section('Audit trail: chained log, protected records, transaction trace');
+as_('admin', $A);
+audit('Chain probe one', 'Security', 'probe', 1, 'a', 'b');
+audit('Chain probe two', 'Security', 'probe', 2, null, 'c', 'because');
+$vr = AuditCheck::verify();
+ok($vr['ok'] && $vr['chained'] >= 2, 'the audit log chain is intact: every entry matches its fingerprint (' . $vr['chained'] . ' entries)');
+$last = row('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 1');
+ok(strlen((string)$last['row_hash']) === 64 && (string)$last['prev_hash'] !== '', 'each entry carries its own fingerprint and the one before it');
+throws(fn() => q("UPDATE audit_logs SET action = 'edited' WHERE id = ?", [$last['id']]), 'cannot be modified', 'an audit entry cannot be edited');
+throws(fn() => q('DELETE FROM audit_logs WHERE id = ?', [$last['id']]), 'cannot be deleted', 'an audit entry cannot be deleted');
+if (db_driver() === 'sqlite') {   // simulate someone with raw database access removing the guard and altering an entry
+    db()->exec('DROP TRIGGER trg_audit_logs_update');
+    q("UPDATE audit_logs SET new_value = 'tampered' WHERE id = ?", [$last['id']]);
+    $vt = AuditCheck::verify();
+    ok(!$vt['ok'] && in_array((int)$last['id'], $vt['broken'], true), 'tampering with an entry is detected by the integrity check');
+    q('UPDATE audit_logs SET new_value = ? WHERE id = ?', [$last['new_value'], $last['id']]);
+    install_triggers();
+    ok(AuditCheck::verify()['ok'], 'the log verifies again once the entry is restored');
+}
+foreach (['expenses', 'credit_events', 'sms_outbox', 'email_outbox', 'cash_transfer_requests', 'loan_adjustments', 'penalties'] as $tbl)
+    if ((int)val("SELECT COUNT(*) FROM $tbl") > 0) throws(fn() => q("DELETE FROM $tbl"), 'cannot be deleted', "rows of $tbl cannot be deleted");
+
+$pid = (int)val('SELECT id FROM payments WHERE branch_id = ? ORDER BY id DESC LIMIT 1', [$A]);
+if ($pid) {
+    $tr = AuditCheck::trace('payment', $pid);
+    ok($tr && count($tr['people']) >= 3 && $tr['people'][0][0] === 'Created by' && $tr['people'][0][1] !== '—', 'a repayment trace names who created and who posted it');
+    ok($tr && isset($tr['facts']['Amount'], $tr['facts']['Business date']), 'the trace shows the amount and the date of the transaction');
+    $rcpt = val('SELECT receipt_no FROM receipts WHERE payment_id = ?', [$pid]);
+    ok($rcpt && in_array($pid, array_column(array_filter(AuditCheck::find($rcpt), fn($r) => $r[0] === 'payment'), 1), true), 'a receipt number finds its transaction');
+    as_('cashb', $B);
+    ok(AuditCheck::trace('payment', $pid) === null && !array_filter(AuditCheck::find((string)$rcpt), fn($r) => $r[0] === 'payment' && $r[1] === $pid), 'a user of another branch cannot trace this branch\'s transaction');
+    as_('admin', $A);
+}
+$eid = (int)val('SELECT id FROM expenses ORDER BY id DESC LIMIT 1');
+if ($eid) { $te = AuditCheck::trace('expense', $eid); ok($te && $te['people'][0][0] === 'Created by', 'an expense trace shows who recorded and who approved it'); }
+$jid = (int)val('SELECT id FROM gl_journals ORDER BY id DESC LIMIT 1');
+if ($jid) { $tj = AuditCheck::trace('journal', $jid); ok($tj && isset($tj['facts']['Total debits']) && $tj['facts']['Total debits'] === $tj['facts']['Total credits'], 'a journal trace shows balanced debits and credits'); }
+ok(AuditCheck::trace('payment', 999999) === null && AuditCheck::trace('nonsense', 1) === null, 'an unknown record or type gives no trace');
+
+// ============================================================ notifications
+section('Notifications: staff notices, e-mail copies, history');
+as_('lo', $A);
+$bmId = $U['bm']; $bmbId = $U['bmb']; $loId = $U['lo'];
+$told = Notify::staff('loan.approve', $A, 'approval', 'Loan waiting for approval', 'A loan needs a decision.', ['approvals', ['id' => 1]], 'loan', 1, 'probe:1');
+ok($told >= 1 && (int)val('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND dedupe = ?', [$bmId, 'probe:1']) === 1, 'the branch manager is told that a loan is waiting');
+eq((int)val('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND dedupe = ?', [$bmbId, 'probe:1']), 0, 'a manager of another branch is not told');
+eq((int)val('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND dedupe = ?', [$loId, 'probe:1']), 0, 'the person who caused the notice is not told about their own action');
+eq(Notify::staff('loan.approve', $A, 'approval', 'Loan waiting for approval', 'A loan needs a decision.', null, 'loan', 1, 'probe:1'), 0, 'the same notice is never sent twice');
+as_('bm', $A);
+$un = Notify::unread();
+ok($un >= 1, 'the manager has an unread notice for the bell (' . $un . ')');
+Notify::markRead((int)val('SELECT id FROM notifications WHERE user_id = ? AND dedupe = ?', [$bmId, 'probe:1']));
+eq(Notify::unread(), $un - 1, 'reading a notice lowers the count');
+Notify::toUser($bmId, $A, 'info', 'Second', 'x', null, null, null, 'probe:2'); Notify::toUser($bmId, $A, 'info', 'Third', 'x', null, null, null, 'probe:3');
+Notify::markAllRead();
+eq(Notify::unread(), 0, 'mark all as read clears the bell');
+as_('lo', $A);
+Notify::markAllRead();
+eq((int)val('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL', [$bmId]), 0, 'one person marking their own notices does not touch another person\'s');
+
+// e-mail copy to a client who has an address
+set_setting('smtp_host', 'localhost', 1); set_setting('notify_client_email', '1', 1);
+$cidE = mkclient('Email Client', 'CM90012E345678', '0772900123', $A); q('UPDATE clients SET email = ? WHERE id = ?', ['client@example.test', $cidE]);
+$lidE = (int)val('SELECT id FROM loans WHERE branch_id = ? ORDER BY id DESC LIMIT 1', [$A]);
+q('UPDATE loans SET client_id = ? WHERE id = ?', [$cidE, $lidE]);
+Sms::loanEvent('approved', $lidE, [], 'probe-mail');
+$em = row("SELECT * FROM email_outbox WHERE dedupe = 'c:probe-mail'");
+ok($em && $em['to_email'] === 'client@example.test' && $em['event'] === 'client_approved' && $em['status'] === 'Queued', 'a client with an e-mail address gets the message by e-mail, recorded in the history');
+Sms::loanEvent('approved', $lidE, [], 'probe-mail');
+eq((int)val("SELECT COUNT(*) FROM email_outbox WHERE dedupe = 'c:probe-mail'"), 1, 'the e-mail is not queued twice');
+set_setting('notify_client_email', '0', 1);
+Sms::loanEvent('approved', $lidE, [], 'probe-mail-off');
+eq((int)val("SELECT COUNT(*) FROM email_outbox WHERE dedupe = 'c:probe-mail-off'"), 0, 'nothing is e-mailed when client e-mail is switched off');
+throws(fn() => q('DELETE FROM email_outbox'), 'cannot be deleted', 'the e-mail history cannot be deleted');
+set_setting('smtp_host', '', 1);
+ok(isset(Sms::EVENTS['maturity'], Sms::EVENTS['rejected'], Sms::TEMPLATES['maturity'], Sms::TEMPLATES['rejected']), 'maturity and not-approved messages exist alongside approval, release, reminder, overdue and payment');
+ok(str_contains(Sms::render(Sms::TEMPLATES['maturity'], ['name' => 'Ann', 'loan_no' => 'L1', 'due_date' => '1 Jan', 'balance' => '5,000', 'org' => 'Bono']), 'reaches its final due date on 1 Jan'), 'the maturity notice carries the due date and the balance');
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();

@@ -34,6 +34,7 @@ function setting_defaults(): array
         'disb_authorization_required' => '0',
         'guarantor_max_active' => '0',
         'client_categories' => '',
+        'notify_staff_email' => '0', 'notify_client_email' => '0', 'maturity_notice_days' => '7', 'sms_tpl_maturity' => '', 'sms_tpl_rejected' => '',
         'sms_enabled' => '0', 'sms_provider' => 'log', 'sms_username' => '', 'sms_api_key' => '', 'sms_sender' => '', 'sms_reminder_days' => '2',
         'sms_tpl_approved' => '', 'sms_tpl_disbursed' => '', 'sms_tpl_payment' => '', 'sms_tpl_reminder' => '', 'sms_tpl_overdue' => '', 'sms_tpl_guarantor' => '', 'sms_tpl_promise' => '',
         'backup_copy_dir' => '',

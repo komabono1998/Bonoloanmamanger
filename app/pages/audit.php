@@ -22,7 +22,7 @@ $brn = array_column(rows('SELECT id, name FROM branches'), 'name', 'id');
 foreach ($list as &$r) $r['branch'] = $brn[$r['branch_id']] ?? '';
 unset($r);
 $scopeName = can('audit.all') ? 'institution-wide' : (can('audit.branch') ? 'branch scope' : (can('audit.technical') ? 'technical & security scope' : (can('audit.financial') ? 'financial scope' : 'your own activity')));
-page_head('Audit trail', can('report.export') && can('audit.all') ? btn('Export CSV', url('export', ['kind' => 'audit', 'from' => $from, 'to' => $to, 'user' => $u, 'module' => $mod])) : '',
+page_head('Audit trail', btn('Transaction trace', url('trace')) . ' ' . (can('report.export') && can('audit.all') ? btn('Export CSV', url('export', ['kind' => 'audit', 'from' => $from, 'to' => $to, 'user' => $u, 'module' => $mod])) : ''),
     'Append-only record of important actions (' . $scopeName . '). Entries cannot be edited or deleted by anyone, including administrators and the database owner role.');
 $users = []; foreach (rows('SELECT id, full_name FROM users ORDER BY full_name') as $x) $users[$x['id']] = $x['full_name'];
 $mods = []; foreach (rows('SELECT DISTINCT module FROM audit_logs ORDER BY module') as $x) $mods[$x['module']] = $x['module'];

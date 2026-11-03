@@ -126,6 +126,7 @@ final class Loans
             self::setStatus($id, 'Submitted', 'Submitted for review');
             audit('Loan application submitted', 'Loans', 'loan', $id, $l['status'], 'Submitted');
         });
+        Notify::staff('loan.approve', (int)$l['branch_id'], 'approval', 'Loan waiting for approval', ($l['loan_no'] ?? 'A loan') . ' for UGX ' . number_format((int)$l['amount_requested']) . ' was submitted for approval.', ['approvals', ['id' => $id]], 'loan', $id, 'loan-submit:' . $id . ':' . now());
     }
 
     public static function cancel(int $id, string $reason): void
@@ -316,6 +317,7 @@ final class Loans
                 ugx($t['principal']) . ' @' . bp_to_pct($t['rate_bp']) . '%', $reason ?: $comments);
             self::createProjection($id);   // the repayment schedule is created automatically with the approval
             Sms::loanEvent('approved', $id);
+            Notify::toUser((int)$l['officer_id'], (int)$l['branch_id'], 'decision', 'Loan approved', ($l['loan_no'] ?? 'The loan') . ' was approved.', ['loan', ['id' => $id]], 'loan', $id, 'loan-decision:' . $id . ':approved');
         });
     }
 
@@ -332,6 +334,8 @@ final class Loans
                 'reason' => $reason, 'approver_id' => uid(), 'approver_role' => Approvals::authority(), 'decided_at' => now(), 'business_date' => reporting_date((int)$l['branch_id'])]);
             audit('Loan rejected', 'Loans', 'loan', $id, $l['status'], 'Rejected', $reason);
         });
+        Notify::toUser((int)$l['officer_id'], (int)$l['branch_id'], 'decision', 'Loan rejected', ($l['loan_no'] ?? 'The loan') . ' was rejected: ' . $reason, ['loan', ['id' => $id]], 'loan', $id, 'loan-decision:' . $id . ':rejected');
+        Sms::loanEvent('rejected', $id);
     }
 
     public static function returnForCorrection(int $id, string $comments, string $stage = ''): void

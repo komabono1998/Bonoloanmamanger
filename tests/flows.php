@@ -468,6 +468,25 @@ $admin->get($admin->url('users', ['a' => 'new']));
 $admin->submit('a=create', ['full_name' => 'Weak Pw', 'username' => 'weak' . $sfx, 'role' => 'Loan Officer', 'password' => 'abcdefghij12', 'branches[]' => [(string)$B]]);
 step('a weak temporary password is refused by the screen', !flashOk($admin, 'User created'), info($admin));
 
+// ================================================================= audit trail and notifications on screen
+echo "\n== Audit trail and notifications\n";
+$fb = $W['fbm' . $sfx];
+$fb->get($fb->url('notifications'));
+step('the Branch Manager was told that a loan was waiting for approval', $fb->code === 200 && str_contains($fb->body, 'Loan waiting for approval'), info($fb));
+$fb->get($fb->url('dashboard'));
+step('the bell shows unread notifications', str_contains($fb->body, 'title="Notifications"') && preg_match('~title="Notifications">.*?bell-n~s', $fb->body) === 1);
+$admin->get($admin->url('trace', ['q' => 'RC']));
+step('a receipt number can be looked up in the transaction trace', $admin->code === 200 && str_contains($admin->body, 'Trace'), info($admin));
+if (preg_match('~type=payment&(?:amp;)?id=(\d+)~', $admin->body, $tm2)) {
+    $admin->get($admin->url('trace', ['type' => 'payment', 'id' => $tm2[1]]));
+    step('the trace shows who created it, who approved it and who posted it', str_contains($admin->body, 'Created by') && str_contains($admin->body, 'Approved by') && str_contains($admin->body, 'Posted by'), info($admin));
+}
+$admin->get($admin->url('trace', ['check' => 1]));
+step('the audit log integrity check passes', str_contains($admin->body, 'The chain is intact'), info($admin));
+$lo = $W['flo' . $sfx];
+$lo->get($lo->url('trace', ['check' => 1]));
+step('a Loan Officer cannot run the integrity check', !str_contains($lo->body, 'The chain is intact'));
+
 echo "\n== Summary\n";
 echo "Passed: $pass   Failed: $fail\n";
 if ($failures) echo "Failures:\n - " . implode("\n - ", $failures) . "\n";

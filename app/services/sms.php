@@ -6,13 +6,15 @@
  */
 final class Sms
 {
-    public const EVENTS = ['approved' => 'Loan approved', 'disbursed' => 'Loan released', 'payment' => 'Payment received', 'reminder' => 'Repayment reminder', 'overdue' => 'Overdue notice', 'guarantor' => 'Guarantor notice', 'promise' => 'Promise reminder', 'test' => 'Test message'];
+    public const EVENTS = ['approved' => 'Loan approved', 'disbursed' => 'Loan released', 'payment' => 'Payment received', 'reminder' => 'Repayment reminder', 'overdue' => 'Overdue notice', 'maturity' => 'Loan maturity notice', 'rejected' => 'Loan not approved', 'guarantor' => 'Guarantor notice', 'promise' => 'Promise reminder', 'test' => 'Test message'];
     public const TEMPLATES = [
         'approved' => 'Dear {name}, your loan {loan_no} of UGX {amount} is approved. Total to repay UGX {total}. - {org}',
         'disbursed' => 'Dear {name}, loan {loan_no} of UGX {amount} has been released. Full repayment is due on {due_date}. - {org}',
         'payment' => 'Dear {name}, we received UGX {paid} on loan {loan_no}. Balance UGX {balance}. Thank you. - {org}',
         'reminder' => 'Dear {name}, UGX {balance} on loan {loan_no} falls due on {due_date}. Please pay on time. - {org}',
         'overdue' => 'Dear {name}, loan {loan_no} is overdue. Please pay UGX {balance} now to avoid penalties. - {org}',
+        'maturity' => 'Dear {name}, loan {loan_no} reaches its final due date on {due_date}. The balance to settle is UGX {balance}. - {org}',
+        'rejected' => 'Dear {name}, we are sorry: your loan application {loan_no} was not approved. Please visit the branch to talk about your options. - {org}',
         'guarantor' => 'Dear {name}, you guaranteed loan {loan_no} of {borrower}. It is overdue by UGX {balance}. Please help the borrower to pay. - {org}',
         'promise' => 'Dear {name}, you promised to pay on {promise_date} for loan {loan_no}. Balance UGX {balance}. - {org}',
     ];
@@ -57,14 +59,17 @@ final class Sms
     public static function loanEvent(string $event, int $loanId, array $extra = [], ?string $dedupe = null): void
     {
         try {
-            if (!self::enabled()) return;
+            $smsOn = self::enabled();
+            if (!$smsOn && !Notify::clientEmailEnabled()) return;
             $l = row('SELECT l.*, c.full_name, c.phone FROM loans l JOIN clients c ON c.id = l.client_id WHERE l.id = ?', [$loanId]);
             if (!$l) return;
             $bal = (int)val('SELECT COALESCE(SUM(amount),0) FROM loan_ledger WHERE loan_id = ?', [$loanId]);
             $due = $l['due_date'] ?: Loans::maturityDate($l, reporting_date((int)$l['branch_id']));
             $vars = $extra + ['name' => explode(' ', trim($l['full_name']))[0], 'loan_no' => $l['loan_no'], 'amount' => number_format((int)$l['approved_principal'] ?: (int)$l['amount_requested']),
                 'total' => number_format((int)$l['approved_principal'] + (int)$l['interest_amount']), 'balance' => number_format($bal), 'due_date' => fmt_date($due), 'org' => business_name()];
-            if ($id = self::queue($event, $l['phone'], self::render(self::template($event), $vars), (int)$l['client_id'], $loanId, (int)$l['branch_id'], $dedupe)) self::flushLater();
+            $msg = self::render(self::template($event), $vars);
+            if ($smsOn && self::queue($event, $l['phone'], $msg, (int)$l['client_id'], $loanId, (int)$l['branch_id'], $dedupe)) self::flushLater();
+            Notify::clientEmail($event, (int)$l['client_id'], $loanId, (int)$l['branch_id'], self::EVENTS[$event] ?? 'Notice', $msg, $dedupe);
         } catch (Throwable $e) { error_log('SMS not queued: ' . $e->getMessage()); }
     }
 
@@ -85,17 +90,26 @@ final class Sms
     /** Reminders for loans falling due soon and notices for overdue loans (run at End of Day, or by hand). Returns how many were queued. */
     public static function dailyRun(?int $branch = null): int
     {
-        if (!self::enabled()) return 0;
+        if (!self::enabled() && !Notify::clientEmailEnabled()) return 0;
         $asOf = reporting_date($branch);
         $days = max(0, setting_int('sms_reminder_days'));
         $bw = $branch ? ' AND l.branch_id = ' . (int)$branch : '';
         $n = 0;
-        foreach (rows("SELECT l.id, l.due_date FROM loans l WHERE l.status = 'Active' AND l.due_date = ?" . $bw, [Calc::addDays($asOf, $days)]) as $l) {
-            $before = (int)val('SELECT COUNT(*) FROM sms_outbox'); self::loanEvent('reminder', (int)$l['id'], [], 'reminder:' . $l['id'] . ':' . $l['due_date']); $n += (int)val('SELECT COUNT(*) FROM sms_outbox') > $before;
+        // each instalment, a few days ahead (loans with no schedule are reminded on their due date)
+        $due = rows("SELECT l.id, s.due_date, s.total_due FROM loans l JOIN repayment_schedules s ON s.loan_id = l.id AND s.version = (SELECT MAX(version) FROM repayment_schedules WHERE loan_id = l.id)
+                     WHERE l.status = 'Active' AND s.due_date = ?" . $bw, [Calc::addDays($asOf, $days)]);
+        foreach (rows("SELECT l.id, l.due_date, l.due_date AS total_due FROM loans l WHERE l.status = 'Active' AND l.due_date = ? AND NOT EXISTS (SELECT 1 FROM repayment_schedules s WHERE s.loan_id = l.id)" . $bw, [Calc::addDays($asOf, $days)]) as $x) $due[] = ['id' => $x['id'], 'due_date' => $x['due_date'], 'total_due' => null];
+        foreach ($due as $l) {
+            $before = (int)val('SELECT COUNT(*) FROM sms_outbox'); self::loanEvent('reminder', (int)$l['id'], $l['total_due'] ? ['balance' => number_format((int)$l['total_due'])] : [], 'reminder:' . $l['id'] . ':' . $l['due_date']); $n += (int)val('SELECT COUNT(*) FROM sms_outbox') > $before;
         }
         foreach (rows("SELECT a.id, a.loan_id, a.promise_date FROM collection_actions a JOIN loans l ON l.id = a.loan_id WHERE a.type = 'Promise to Pay' AND a.promise_status = 'Pending' AND a.promise_date = ? AND l.status IN ('Active','Overdue')" . $bw, [$asOf]) as $p) {
             $before = (int)val('SELECT COUNT(*) FROM sms_outbox'); self::loanEvent('promise', (int)$p['loan_id'], ['promise_date' => fmt_date($p['promise_date'])], 'promise:' . $p['id']); $n += (int)val('SELECT COUNT(*) FROM sms_outbox') > $before;
         }
+        $mdays = max(1, setting_int('maturity_notice_days') ?: 7);
+        foreach (rows("SELECT l.id, l.due_date FROM loans l WHERE l.status = 'Active' AND l.due_date = ?" . $bw, [Calc::addDays($asOf, $mdays)]) as $l) {
+            $before = (int)val('SELECT COUNT(*) FROM sms_outbox'); self::loanEvent('maturity', (int)$l['id'], [], 'maturity:' . $l['id']); $n += (int)val('SELECT COUNT(*) FROM sms_outbox') > $before;
+        }
+        try { Notify::maturityDigest($branch); } catch (Throwable $e) { error_log('Maturity digest: ' . $e->getMessage()); }
         $week = date('o-W', strtotime($asOf));
         foreach (rows("SELECT l.id FROM loans l WHERE l.status = 'Overdue'" . $bw) as $l) {
             $before = (int)val('SELECT COUNT(*) FROM sms_outbox'); self::loanEvent('overdue', (int)$l['id'], [], 'overdue:' . $l['id'] . ':' . $week); $n += (int)val('SELECT COUNT(*) FROM sms_outbox') > $before;

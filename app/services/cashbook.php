@@ -126,6 +126,7 @@ final class CashBook
         return tx(function () use ($from, $to, $amount, $reason, $reference, $need) {
             $id = insert('cash_transfer_requests', ['from_account_id' => $from, 'to_account_id' => $to, 'amount' => $amount, 'reason' => $reason, 'reference' => $reference ?: null, 'status' => 'Pending', 'required_authority' => $need, 'requested_by' => uid(), 'requested_at' => now()]);
             audit('Transfer requested', 'Cashier', 'cash_transfer_request', $id, null, ugx($amount), $reason, 'needs ' . $need);
+            Notify::staff('till.reconcile|eod.approve', (int)$a['branch_id'], 'cash', 'Cash transfer waiting for approval', 'A transfer of ' . ugx($amount) . ' needs authority (' . $need . '): ' . $reason, ['cashbook', ['tab' => 'transfers']], 'cash_transfer_request', $id, 'xfer:' . $id);
             return $id;
         });
     }

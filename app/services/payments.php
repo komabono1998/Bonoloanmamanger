@@ -196,6 +196,7 @@ final class Payments
         $id = insert('approval_requests', ['branch_id' => $p['branch_id'], 'type' => 'payment_reversal', 'ref_type' => 'payment', 'ref_id' => $paymentId, 'amount' => $p['amount'], 'reason' => $reason,
             'required_authority' => $need, 'requested_by' => uid(), 'requested_at' => now()]);
         audit('Payment reversal requested', 'Payments', 'payment', $paymentId, null, 'requested', $reason, 'REQ-' . $id, null, null, (int)$p['branch_id']);
+        Notify::staff('payment.reverse', (int)$p['branch_id'], 'reversal', 'Payment reversal waiting for approval', 'A reversal of UGX ' . number_format((int)$p['amount']) . ' was requested: ' . $reason, ['payments', ['tab' => 'requests']], 'approval_request', $id, 'rev:' . $id);
         return $id;
     }
 

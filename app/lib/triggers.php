@@ -4,7 +4,7 @@
  * Even a database administrator running a stray UPDATE/DELETE gets an error (superusers can still drop triggers,
  * which is why production should use a limited application role - see docs/CLOUD_DEPLOYMENT.md).
  */
-const TRIGGERS_VERSION = 'v3.4';
+const TRIGGERS_VERSION = 'v3.5';
 
 /** [table, event (UPDATE|DELETE), columns|null, message] */
 function protection_rules(): array
@@ -38,6 +38,33 @@ function protection_rules(): array
         ['gl_journals', 'DELETE', null, 'Journals cannot be deleted. Post a reversing journal instead.'],
         ['gl_journal_lines', 'UPDATE', null, 'Journal lines cannot be modified. Post a reversing journal instead.'],
         ['gl_journal_lines', 'DELETE', null, 'Journal lines cannot be deleted. Post a reversing journal instead.'],
+        ['expenses', 'DELETE', null, 'Expenses cannot be deleted. Reject or reverse the expense instead.'],
+        ['expenses', 'UPDATE', 'amount, category_id, entered_by, created_at', 'The amount and category of a recorded expense cannot be changed. Reverse it and record it again.'],
+        ['cash_transfers', 'DELETE', null, 'Cash transfers cannot be deleted.'],
+        ['cash_transfer_requests', 'DELETE', null, 'Transfer requests cannot be deleted.'],
+        ['cash_counts', 'UPDATE', null, 'Cash counts cannot be modified.'],
+        ['cash_counts', 'DELETE', null, 'Cash counts cannot be deleted.'],
+        ['cashier_sessions', 'DELETE', null, 'Till sessions cannot be deleted.'],
+        ['credit_events', 'UPDATE', null, 'Credit events cannot be modified.'],
+        ['credit_events', 'DELETE', null, 'Credit events cannot be deleted.'],
+        ['customer_credits', 'DELETE', null, 'Customer credits cannot be deleted.'],
+        ['loan_adjustments', 'UPDATE', null, 'Loan adjustments cannot be modified. Post a new adjustment instead.'],
+        ['loan_adjustments', 'DELETE', null, 'Loan adjustments cannot be deleted. Post a new adjustment instead.'],
+        ['loan_restructurings', 'DELETE', null, 'Restructuring records cannot be deleted.'],
+        ['loan_closures', 'DELETE', null, 'Loan closure records cannot be deleted.'],
+        ['loan_approvals', 'UPDATE', null, 'Approval decisions cannot be modified.'],
+        ['loan_approvals', 'DELETE', null, 'Approval decisions cannot be deleted.'],
+        ['penalties', 'DELETE', null, 'Penalties cannot be deleted. Waive or reverse the penalty instead.'],
+        ['disbursements', 'UPDATE', 'loan_id, approved_principal, net_amount', 'A released disbursement cannot be altered.'],
+        ['bank_reconciliations', 'DELETE', null, 'Reconciliations cannot be deleted.'],
+        ['bank_statements', 'DELETE', null, 'Imported bank statements cannot be deleted.'],
+        ['eod_run_log', 'DELETE', null, 'The End-of-Day run log cannot be deleted.'],
+        ['eod_verifications', 'DELETE', null, 'Officer verifications cannot be deleted.'],
+        ['export_history', 'UPDATE', null, 'The export log cannot be modified.'],
+        ['export_history', 'DELETE', null, 'The export log cannot be deleted.'],
+        ['email_outbox', 'DELETE', null, 'The message history cannot be deleted.'],
+        ['sms_outbox', 'DELETE', null, 'The message history cannot be deleted.'],
+        ['password_history', 'UPDATE', null, 'Password history cannot be modified.'],
         ['gl_accounts', 'DELETE', null, 'Accounts cannot be deleted. Deactivate the account instead.'],
         ['gl_accounts', 'UPDATE', 'code, type', 'An account code and type cannot be changed once created. Deactivate it and create a new one.'],
     ];

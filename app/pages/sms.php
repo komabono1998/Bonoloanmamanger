@@ -14,6 +14,11 @@ if ($a === 'save') post_action(function () {
     $days = (int)($_POST['sms_reminder_days'] ?? 2);
     must($days >= 0 && $days <= 14, 'Reminders go out 0 to 14 days before the due date.');
     set_setting('sms_reminder_days', (string)$days, uid());
+    $md = (int)($_POST['maturity_notice_days'] ?? 7);
+    must($md >= 1 && $md <= 30, 'The maturity notice goes out 1 to 30 days before the final due date.');
+    set_setting('maturity_notice_days', (string)$md, uid());
+    set_setting('notify_staff_email', !empty($_POST['notify_staff_email']) ? '1' : '0', uid());
+    set_setting('notify_client_email', !empty($_POST['notify_client_email']) ? '1' : '0', uid());
     if (trim($_POST['sms_api_key'] ?? '') !== '') set_setting('sms_api_key', encrypt_secret(trim($_POST['sms_api_key'])), uid(), false);
     foreach (array_keys(Sms::TEMPLATES) as $ev) {
         $t = trim($_POST['sms_tpl_' . $ev] ?? '');
@@ -22,9 +27,9 @@ if ($a === 'save') post_action(function () {
     }
     return ['SMS settings saved.', url('sms')];
 });
-if ($a === 'dispatch') post_action(function () { $r = Sms::dispatch(100); return ['Sent ' . $r['sent'] . ', logged ' . $r['logged'] . ', failed ' . $r['failed'] . '.', url('sms')]; });
+if ($a === 'dispatch') post_action(function () { $r = Sms::dispatch(100); $m = Notify::flush(100); return ['SMS: sent ' . $r['sent'] . ', logged ' . $r['logged'] . ', failed ' . $r['failed'] . '. E-mail: sent ' . $m['sent'] . ', failed ' . $m['failed'] . '.', url('sms')]; });
 if ($a === 'remind') post_action(function () {
-    must(Sms::enabled(), 'Switch SMS on first.');
+    must(Sms::enabled() || Notify::clientEmailEnabled(), 'Switch SMS or client e-mail on first.');
     $n = Sms::dailyRun(branch_id());
     audit('SMS reminders queued', 'Administration', 'sms', 'reminders', null, $n . ' message(s)');
     return [$n . ' reminder / overdue message(s) queued.', url('sms')];
@@ -49,7 +54,12 @@ field('sms_provider', 'How messages are sent', ['type' => 'select', 'options' =>
 field('sms_username', "Gateway username (use 'sandbox' to test)", ['value' => setting('sms_username')]);
 field('sms_api_key', 'Gateway API key', ['type' => 'password', 'attrs' => 'autocomplete="new-password" placeholder="' . (setting('sms_api_key') !== '' ? 'unchanged' : '') . '"', 'help' => 'Stored encrypted. Leave blank to keep the current key.']);
 field('sms_sender', 'Sender name (optional)', ['value' => setting('sms_sender'), 'help' => 'Must be registered with the gateway; leave blank to use their default.']);
-field('sms_reminder_days', 'Remind this many days before the due date', ['type' => 'number', 'value' => setting('sms_reminder_days'), 'attrs' => 'min="0" max="14"']);
+field('sms_reminder_days', 'Remind this many days before each instalment is due', ['type' => 'number', 'value' => setting('sms_reminder_days'), 'attrs' => 'min="0" max="14"']);
+field('maturity_notice_days', 'Tell the client and the loan officer this many days before the final due date', ['type' => 'number', 'value' => setting('maturity_notice_days'), 'attrs' => 'min="1" max="30"']);
+echo '<h3 class="full">E-mail</h3>';
+if (!mail_configured()) echo '<div class="notice info full">E-mail is not set up yet (Settings &rarr; Email). These switches take effect once it is.</div>';
+field('notify_client_email', 'Also e-mail clients who have an address (same wording as the SMS)', ['type' => 'checkbox', 'value' => setting('notify_client_email')]);
+field('notify_staff_email', 'Also e-mail staff when something needs their attention', ['type' => 'checkbox', 'value' => setting('notify_staff_email')]);
 echo '<h3 class="full">Message wording</h3><p class="full muted">Placeholders: {name} {loan_no} {amount} {total} {balance} {due_date} {paid} {org}</p>';
 foreach (Sms::EVENTS as $ev => $label) if (isset(Sms::TEMPLATES[$ev])) field('sms_tpl_' . $ev, $label, ['type' => 'textarea', 'rows' => 2, 'value' => Sms::template($ev), 'span' => 2]);
 echo '<div class="form-actions">'; submit_btn('Save settings'); echo '</div>';

@@ -294,11 +294,18 @@ function audit(string $action, string $module, ?string $recType = null, $recId =
         $bd = function_exists('current_bd') && $br ? current_bd($br) : null;
     } catch (Throwable $e) {}
     $enc = fn($v) => $v === null ? null : (is_scalar($v) ? (string)$v : json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-    q('INSERT INTO audit_logs(branch_id, user_id, username, at, business_date, action, module, record_type, record_id, prev_value, new_value, reason, approval_ref, ip)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [
-        $br ?: null, $userId ?? ($u['id'] ?? null), $username ?? ($u['username'] ?? 'system'), now(), $bd, $action, $module,
-        $recType, $recId === null ? null : (string)$recId, $enc($prev), $enc($new), $reason ?: null, $approvalRef ?: null, client_ip(),
-    ]);
+    $now = now(); $ip = client_ip();
+    $row = [$br ?: null, $userId ?? ($u['id'] ?? null), $username ?? ($u['username'] ?? 'system'), $now, $bd, $action, $module,
+        $recType, $recId === null ? null : (string)$recId, $enc($prev), $enc($new), $reason ?: null, $approvalRef ?: null, $ip];
+    $before = (string)val('SELECT row_hash FROM audit_logs WHERE row_hash IS NOT NULL ORDER BY id DESC LIMIT 1');
+    q('INSERT INTO audit_logs(branch_id, user_id, username, at, business_date, action, module, record_type, record_id, prev_value, new_value, reason, approval_ref, ip, prev_hash, row_hash)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', array_merge($row, [$before, audit_fingerprint($before, $row)]));
+}
+
+/** Fingerprint of one audit entry chained to the one before it; recomputed by the integrity check. */
+function audit_fingerprint(string $before, array $row): string
+{
+    return hash('sha256', $before . '|' . json_encode(array_map(fn($v) => $v === null ? null : (string)$v, $row), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 }
 
 // ------------------------------------------------------------------ numbering
