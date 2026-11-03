@@ -110,7 +110,7 @@ if ($st === 'Submitted' && can('loan.assess')) $act .= btn('Credit assessment', 
 if (in_array($st, ['Submitted', 'Under Review'], true) && can('loan.approve')) $act .= btn('Review & approve', url('approvals', ['id' => $id]), 'primary');
 if ($st === 'Approved' && $loan['acceptance_status'] === 'Accepted' && can('loan.disburse')) $act .= btn('Disburse', url('disbursements', ['id' => $id]), 'primary');
 if ($loan['approved_principal']) $act .= btn('Offer letter', url('print', ['doc' => 'offer', 'id' => $id]));
-if ($loan['disbursed_at']) $act .= btn('Statement', url('print', ['doc' => 'statement', 'id' => $id]));
+if ($loan['disbursed_at']) { $act .= btn('Statement', url('print', ['doc' => 'statement', 'id' => $id])); if ($dibId = (int)val('SELECT id FROM disbursements WHERE loan_id = ?', [$id])) $act .= btn('Disbursement voucher', url('print', ['doc' => 'voucher', 'id' => $dibId])) . btn('Disbursement receipt', url('print', ['doc' => 'disbreceipt', 'id' => $dibId])); }
 if (in_array($st, Loans::OPEN_STATUSES, true) && can('payment.record')) $act .= btn('Receive payment', url('payments', ['loan_id' => $id]), 'primary');
 page_head($loan['loan_no'], $act, $loan['client_name'] . ' · ' . $loan['client_no'] . ' · ' . branch_name((int)$loan['branch_id']));
 if ($loan['escalated_at'] && in_array($st, ['Submitted', 'Under Review'], true)) echo '<div class="notice info"><b>Escalated to the COO</b> on ' . e(fmt_dt($loan['escalated_at'])) . ': ' . e($loan['escalation_note']) . '</div>';

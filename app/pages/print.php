@@ -143,18 +143,33 @@ switch ($doc) {
         doc_foot();
         break;
     }
-    case 'voucher': {
+    case 'voucher':
+    case 'disbreceipt': {
         must(can('payment.view') || can('loan.disburse'), 'You do not have permission to perform this action.');
-        $d = row('SELECT d.*, l.loan_no, c.full_name, c.client_no, u.full_name AS by_name, a.full_name AS auth_name FROM disbursements d JOIN loans l ON l.id = d.loan_id JOIN clients c ON c.id = d.client_id JOIN users u ON u.id = d.disbursed_by LEFT JOIN users a ON a.id = d.authorized_by WHERE d.id = ?', [$id]);
+        $d = row('SELECT d.*, l.loan_no, l.rate_bp, l.period_months, l.due_date, l.interest_method, c.full_name, c.client_no, c.phone AS client_phone, u.full_name AS by_name, a.full_name AS auth_name
+                  FROM disbursements d JOIN loans l ON l.id = d.loan_id JOIN clients c ON c.id = d.client_id JOIN users u ON u.id = d.disbursed_by LEFT JOIN users a ON a.id = d.authorized_by WHERE d.id = ?', [$id]);
         must((bool)$d, 'Disbursement not found.');
         assert_branch((int)$d['branch_id']);
-        doc_head('Disbursement voucher ' . $d['disb_no']);
-        echo '<div class="doc">'; doc_biz('LOAN DISBURSEMENT VOUCHER', $d['disb_no']);
-        echo kv(['Client' => $d['full_name'] . ' (' . $d['client_no'] . ')', 'Loan' => $d['loan_no'], 'Business date' => fmt_date($d['business_date']), 'Method' => $d['method'], 'Reference' => $d['reference'], 'Disbursed by' => $d['by_name'], 'Authorized by' => $d['auth_name']]);
-        echo '<table><tr><th>Item</th><th class="r">UGX</th></tr><tr><td>Gross approved principal</td><td class="r">' . num($d['approved_principal']) . '</td></tr><tr><td>Less processing fee</td><td class="r">' . num($d['processing_fee']) . '</td></tr><tr><td>Less application fee</td><td class="r">' . num($d['application_fee']) . '</td></tr>'
-            . '<tr><td>Less inspection fee</td><td class="r">' . num($d['inspection_fee']) . '</td></tr>' . ($d['other_deductions'] ? '<tr><td>Less other authorized deductions</td><td class="r">' . num($d['other_deductions']) . '</td></tr>' : '')
-            . '<tr><th>NET AMOUNT RELEASED</th><th class="r">' . num($d['net_amount']) . '</th></tr></table><p><i>' . e(amount_in_words((int)$d['net_amount'])) . '</i></p>'
-            . '<p>I acknowledge receipt of the net amount above and accept the loan terms.</p>' . sigs(['Client signature & date', 'Cashier / disbursing officer', 'Authorizing manager']) . '</div>';
+        $isRec = $doc === 'disbreceipt';
+        audit($isRec ? 'Disbursement receipt printed' : 'Disbursement voucher printed', 'Documents', 'disbursement', $id, null, $d['disb_no']);
+        doc_head(($isRec ? 'Disbursement receipt ' : 'Disbursement voucher ') . $d['disb_no']);
+        echo '<div class="doc">'; doc_biz($isRec ? 'LOAN DISBURSEMENT RECEIPT' : 'LOAN DISBURSEMENT VOUCHER', ($isRec ? 'Receipt for ' : '') . $d['disb_no']);
+        $to = $d['method'] === 'Cash' ? 'Cash' : trim(($d['channel'] ?? '') . ' ' . ($d['payee_account'] ?? '') . ($d['payee_name'] ? ' (' . $d['payee_name'] . ')' : ''));
+        $pairs = ['Client' => $d['full_name'] . ' (' . $d['client_no'] . ')', 'Loan' => $d['loan_no'], 'Disbursement date' => fmt_date($d['disbursement_date']), 'Method' => $d['method'], 'Paid to' => $to, 'Transaction reference' => $d['reference']];
+        if (!$isRec) $pairs += ['Disbursed by' => $d['by_name'], 'Authorized by' => $d['auth_name']];
+        echo kv($pairs);
+        $oth = (int)$d['other_deductions'] - (int)$d['insurance_fee'];
+        echo '<table><tr><th>Item</th><th class="r">UGX</th></tr>'
+            . '<tr><td>Approved loan amount</td><td class="r">' . num($d['approved_principal']) . '</td></tr>'
+            . '<tr><td>Less processing fee</td><td class="r">' . num($d['processing_fee']) . '</td></tr>'
+            . '<tr><td>Less application fee</td><td class="r">' . num($d['application_fee']) . '</td></tr>'
+            . '<tr><td>Less inspection fee</td><td class="r">' . num($d['inspection_fee']) . '</td></tr>'
+            . '<tr><td>Less insurance deduction</td><td class="r">' . num($d['insurance_fee']) . '</td></tr>'
+            . '<tr><td>Less other authorized deductions</td><td class="r">' . num($oth) . '</td></tr>'
+            . '<tr><th>NET AMOUNT RECEIVED BY THE CLIENT</th><th class="r">' . num($d['net_amount']) . '</th></tr></table><p><i>' . e(amount_in_words((int)$d['net_amount'])) . '</i></p>';
+        if ($isRec) echo '<p>Loan interest of ' . e(bp_to_pct((int)$d['rate_bp'])) . '% a month (' . e($d['interest_method'] === 'flat' ? 'flat' : $d['interest_method']) . '), repayable over ' . (int)$d['period_months'] . ' month(s), final payment due ' . e(fmt_date($d['due_date'])) . '. The repayment schedule is attached to the loan file.</p>'
+            . '<p>I confirm that I have received the net amount shown above on ' . e(fmt_date($d['disbursement_date'])) . '.</p>' . sigs(['Client signature & date', 'Received for the institution']) . '</div>';
+        else echo '<p>I acknowledge receipt of the net amount above and accept the loan terms.</p>' . sigs(['Client signature & date', 'Cashier / disbursing officer', 'Authorizing manager']) . '</div>';
         doc_foot();
         break;
     }

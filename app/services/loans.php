@@ -409,6 +409,23 @@ final class Loans
         return $due;
     }
 
+    /** A manager authorizes the release of the funds. The cashier then releases them; with the setting on, nothing is released without this. */
+    public static function authorizeDisbursement(int $id, string $note = ''): void
+    {
+        require_perm('loan.disburse.authorize');
+        $l = self::get($id);
+        must($l['status'] === 'Approved', 'Only an approved loan can be authorized for disbursement.');
+        must($l['acceptance_status'] === 'Accepted', 'Record the client\'s acceptance of the offer before authorizing the disbursement.');
+        must(!self::offerExpired($l), 'The loan offer has expired and must be reviewed before disbursement.');
+        must((int)$l['officer_id'] !== (int)uid(), 'Separation of duties: the loan officer who originated the loan cannot authorize its disbursement.');
+        $br = (int)$l['branch_id'];
+        assert_active_branch($br);
+        must(Approvals::covers(Approvals::authority(uid()), Approvals::required('disbursement', (int)$l['approved_principal'], $br)), 'This disbursement of ' . ugx($l['approved_principal']) . ' exceeds your limit and must be authorized by the COO.');
+        update('loans', ['disb_authorized_by' => uid(), 'disb_authorized_at' => now(), 'disb_authorization_note' => trim($note) ?: null, 'updated_at' => now()], 'id = :id', ['id' => $id]);
+        Workflow::log($id, 'Disbursement', 'disbursement authorized', trim($note));
+        audit('Disbursement authorized', 'Disbursements', 'loan', $id, null, ugx($l['net_disbursement']) . ' net', $note);
+    }
+
     public static function disburse(int $id, array $in): int
     {
         require_perm('loan.disburse');
@@ -427,14 +444,30 @@ final class Loans
         must($method === 'Cash' || $ref !== '', 'A transaction reference is required for non-cash disbursements.');
         $br = (int)$l['branch_id'];
         assert_active_branch($br);
-        $authId = (int)($in['authorized_by'] ?? 0) ?: (can('loan.disburse.authorize') ? uid() : 0);
+        $channel = clean($in['channel'] ?? ''); $payeeName = clean($in['payee_name'] ?? ''); $payeeAcc = clean($in['payee_account'] ?? '');
+        $acct = null;
+        if ($method === 'Mobile Money') {
+            must($payeeAcc !== '' && Sms::phone($payeeAcc) !== null, 'Enter the mobile-money number the funds are sent to (for example 0772 123456).');
+            $payeeAcc = Sms::phone($payeeAcc);
+            must($channel !== '', 'Say which mobile-money network the funds are sent through.');
+        } elseif ($method === 'Bank Transfer') {
+            must($payeeAcc !== '' && $channel !== '', 'Enter the bank and the account number the funds are sent to.');
+        } else { $channel = $payeeName = $payeeAcc = ''; }
+        if ($method === 'Bank Transfer' || $method === 'Mobile Money') {
+            $acct = (int)($in['account_id'] ?? 0) ?: Cash::accountForMethod($method, $br);
+            must($acct && (bool)val('SELECT COUNT(*) FROM cash_accounts WHERE id = ? AND branch_id = ? AND type = ? AND active = 1', [$acct, $br, $method === 'Bank Transfer' ? 'bank' : 'mobile']), 'Choose the ' . ($method === 'Bank Transfer' ? 'bank' : 'mobile-money') . ' account the funds are paid from.');
+            $have = Cash::accountBalance($acct);
+            must($have >= (int)$l['net_disbursement'], 'The account holds only ' . ugx($have) . ', so ' . ugx($l['net_disbursement']) . ' cannot be released from it. Fund the account first.');
+        }
+        if (setting('disb_authorization_required') === '1') must(!empty($l['disb_authorized_by']), 'The disbursement has not been authorized yet. A manager must authorize it first.');
+        $authId = !empty($l['disb_authorized_by']) ? (int)$l['disb_authorized_by'] : ((int)($in['authorized_by'] ?? 0) ?: (can('loan.disburse.authorize') ? uid() : 0));
         must($authId > 0 && in_array('loan.disburse.authorize', user_permissions($authId), true), 'Select an authorizing manager.');
         must($authId !== (int)$l['officer_id'], 'Separation of duties: the loan officer who originated the loan cannot authorize its disbursement.');
         must($authId !== (int)uid() || (int)uid() !== (int)$l['officer_id'], 'You cannot authorize a disbursement on your own application.');
         $needAuth = Approvals::required('disbursement', (int)$l['approved_principal'], $br);
         must(Approvals::covers(Approvals::authority($authId), $needAuth), 'This disbursement of ' . ugx($l['approved_principal']) . ' exceeds the Branch Manager limit and must be authorized by the COO.');
 
-        return tx(function () use ($id, $l, $in, $method, $ref, $authId, $br) {
+        return tx(function () use ($id, $l, $in, $method, $ref, $authId, $br, $channel, $payeeName, $payeeAcc, $acct) {
             $bd = posting_date($br);
             $client = row('SELECT status FROM clients WHERE id = ?', [$l['client_id']]);
             must($client['status'] !== 'Blacklisted', 'This client is blacklisted.');
@@ -451,7 +484,8 @@ final class Loans
                 'branch_id' => $br, 'disb_no' => make_number('loan_prefix', 'disb', true), 'loan_id' => $id, 'client_id' => $l['client_id'],
                 'approved_principal' => $l['approved_principal'],
                 'processing_fee' => $ded ? $l['processing_fee'] : 0, 'application_fee' => $ded ? $l['application_fee'] : 0,
-                'inspection_fee' => $ded ? $l['inspection_fee'] : 0, 'other_deductions' => $ded ? $l['other_fees'] : 0,
+                'inspection_fee' => $ded ? $l['inspection_fee'] : 0, 'other_deductions' => $ded ? $l['other_fees'] : 0, 'insurance_fee' => $ded ? (int)$l['insurance_fee'] : 0,
+                'channel' => $channel ?: null, 'payee_name' => $payeeName ?: null, 'payee_account' => $payeeAcc ?: null, 'account_id' => $acct ?: null,
                 'net_amount' => $net, 'disbursement_date' => $bd, 'business_date' => $bd, 'method' => $method, 'reference' => $ref ?: null,
                 'session_id' => $session['id'] ?? null, 'disbursed_by' => uid(), 'authorized_by' => $authId,
                 'client_ack' => 1, 'doc_verified' => 1, 'notes' => trim($in['notes'] ?? '') ?: null, 'created_at' => now(),
@@ -462,7 +496,7 @@ final class Loans
             if (!$ded && (int)$l['total_fees'] > 0) self::ledger($id, 'fee', 'fee', (int)$l['total_fees'], 'disbursement', $did, 'Fees payable separately', $bd);
             // cash / bank movement of the NET amount actually released
             Cash::record(['session' => $session['id'] ?? null, 'direction' => -1, 'amount' => $net, 'category' => 'disbursement', 'method' => $method,
-                'ref_type' => 'disbursement', 'ref_id' => $did, 'reference' => $ref ?: $l['loan_no'], 'description' => 'Loan disbursement ' . $l['loan_no'], 'bd' => $bd, 'branch' => $br]);
+                'ref_type' => 'disbursement', 'ref_id' => $did, 'reference' => $ref ?: $l['loan_no'], 'description' => 'Loan disbursement ' . $l['loan_no'], 'bd' => $bd, 'branch' => $br] + ($acct ? ['account_id' => $acct] : []));
             // repayment schedule
             foreach (Calc::schedule((int)$l['approved_principal'], (int)$l['interest_amount'], $bd, $due, $l['frequency'], setting('freq_mode'), $l['interest_method'], (int)$l['rate_bp'], (int)$l['period_months']) as $s) {
                 insert('repayment_schedules', ['loan_id' => $id, 'version' => 1, 'installment_no' => $s['no'], 'due_date' => $s['due_date'],

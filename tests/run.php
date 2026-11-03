@@ -1452,6 +1452,37 @@ ok((int)val('SELECT COUNT(*) FROM security_history WHERE security_id = ?', [$sx]
 q("UPDATE securities SET status = 'Released' WHERE id = ?", [$sx]);
 throws(fn() => Collateral::value($sx, ['market_value' => '1,000,000', 'kind' => 'Estimate', 'valued_on' => $bdA]), 'no longer be valued', 'a released security cannot be revalued');
 
+// ============================================================ disbursement: authorization, payee details, account, separate deductions
+section('Disbursement: authorization, mobile-money payment and separate deductions');
+as_('lo'); Loans::recordAcceptance($lz, true, $bdA);
+$mm = (int)Cash::accountForMethod('Mobile Money', $A);
+ok($mm > 0, 'the branch has a mobile-money account');
+as_('cash');
+$dis = ['method' => 'Mobile Money', 'reference' => 'MP-T6-1', 'doc_verified' => 1, 'client_ack' => 1, 'authorized_by' => $U['bm']];
+throws(fn() => Loans::disburse($lz, $dis), 'mobile-money number', 'a mobile-money disbursement needs the number it is sent to');
+throws(fn() => Loans::disburse($lz, $dis + ['payee_account' => '0772 555 088']), 'network', 'a mobile-money disbursement needs the network');
+throws(fn() => Loans::disburse($lz, $dis + ['payee_account' => '0772 555 088', 'channel' => 'MTN MoMo']), 'holds only', 'funds cannot be released from an account that does not hold them');
+as_('fo'); Cash::fundAccount($mm, 2000000, 'deposit', 'Float for disbursements');
+$before = Cash::accountBalance($mm);
+set_setting('disb_authorization_required', '1', 1);
+as_('cash');
+throws(fn() => Loans::disburse($lz, $dis + ['payee_account' => '0772 555 088', 'channel' => 'MTN MoMo']), 'not been authorized', 'with prior authorization switched on, funds are not released without it');
+as_('lo');
+throws(fn() => Loans::authorizeDisbursement($lz, ''), 'permission', 'a loan officer cannot authorize a disbursement');
+as_('bm');
+Loans::authorizeDisbursement($lz, 'Documents checked');
+$az = Loans::get($lz);
+eq([(int)$az['disb_authorized_by'], $az['disb_authorization_note']], [$U['bm'], 'Documents checked'], 'the authorization is recorded with who and why');
+as_('cash');
+$did = Loans::disburse($lz, $dis + ['payee_account' => '0772 555 088', 'channel' => 'MTN MoMo', 'payee_name' => 'Nalubega Sarah', 'account_id' => $mm]);
+$d6 = row('SELECT * FROM disbursements WHERE id = ?', [$did]);
+eq([(int)$d6['approved_principal'], (int)$d6['processing_fee'], (int)$d6['insurance_fee'], (int)$d6['other_deductions'] - (int)$d6['insurance_fee'], (int)$d6['net_amount']], [1000000, 20000, 10000, 0, 955000], 'the disbursement keeps approved amount, processing fee, insurance and other deductions apart');
+eq([(int)$d6['authorized_by'], $d6['channel'], $d6['payee_account'], (int)$d6['account_id']], [$U['bm'], 'MTN MoMo', '256772555088', $mm], 'the authorizer, network, number and account are recorded');
+eq(Cash::accountBalance($mm), $before - 955000, 'the net amount leaves the mobile-money account');
+eq(Loans::get($lz)['status'], 'Active', 'the loan becomes active and has its schedule');
+eq(count(Loans::schedule($lz)) >= 1, true, 'the repayment schedule is generated');
+set_setting('disb_authorization_required', '0', 1);
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();
