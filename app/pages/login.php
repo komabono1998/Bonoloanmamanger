@@ -24,6 +24,15 @@ if (is_post()) {
         }
         unset($_SESSION['mfa_uid']);
         $r = attempt_login(post('username'), $_POST['password'] ?? '');
+        if ($r === 'fail' && trim((string)post('org')) === '' && str_contains((string)post('username'), '@') && Tenancy::emailDiscovery()) {
+            $hits = Tenancy::organisationsForCredentials((string)post('username'), $_POST['password'] ?? '');
+            if (count($hits) > 1) throw new AppError('Your email address is used in more than one organisation: ' . implode(', ', array_map(fn($t) => $t['name'] . ' (' . $t['slug'] . ')', $hits)) . '. Type the organisation code of the one you want, then sign in again.');
+            if (count($hits) === 1) {
+                tenant_use($hits[0]);
+                setcookie('bono_org', $hits[0]['slug'], ['expires' => time() + 86400 * 365, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => request_is_https()]);
+                $r = attempt_login(post('username'), $_POST['password'] ?? '');
+            }
+        }
         if ($r === 'ok') finish_login();
         if ($r === 'mfa') redirect(url('login'));
         flash('error', 'Incorrect username or password.');

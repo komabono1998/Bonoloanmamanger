@@ -60,6 +60,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
         $groups = [];
         foreach ($ROUTES as $key => [$f, $perm, $group, $label]) {
             if (!$group || ($perm && !can_any($perm))) continue;
+            if ($key === 'organisations' && tenant()) continue;   // organisations are managed from the main organisation only
             $groups[$group][] = [$key, $label];
         }
         foreach ($groups as $g => $items): ?>

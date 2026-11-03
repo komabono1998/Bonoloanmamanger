@@ -2246,6 +2246,28 @@ eq(tenant_slug(), '', 'the lookup leaves the request bound to the organisation i
 $okN = 0; for ($i = 0; $i < 7; $i++) if (Tenancy::lookupAllowed()) $okN++;
 eq($okN, 5, 'only five lookups an hour are allowed from one address');
 
+
+// ============================================================ organisations managed by the system administrator; sign in with e-mail alone
+section('Organisations: platform options, e-mail sign-in discovery, trusted creation');
+tenant_use(null); as_('admin', $A);
+set_setting('allow_org_registration', '0', 1);
+ok(!Tenancy::enabled(), 'the administrator can switch public registration off');
+set_setting('allow_org_registration', '1', 1);
+ok(Tenancy::enabled(), 'and on');
+set_setting('allow_org_registration', '', 1);
+set_setting('show_org_list', '1', 1); ok(Tenancy::listVisible(), 'the code list on the sign-in page can be switched on from Settings');
+set_setting('show_org_list', '0', 1); ok(!Tenancy::listVisible(), 'and off');
+set_setting('show_org_list', '', 1);
+$hit = Tenancy::organisationsForCredentials('ANN@acme.test', 'Strong-pass-123');
+eq(array_map(fn($t) => $t['slug'], $hit), ['acme-finance'], 'an e-mail address and the right password find the organisation');
+eq(Tenancy::organisationsForCredentials('ann@acme.test', 'wrong-password'), [], 'a wrong password finds nothing');
+eq(Tenancy::organisationsForCredentials('nobody@x.test', 'Strong-pass-123'), [], 'an unknown address finds nothing');
+eq(tenant_slug(), '', 'the search leaves the request in the main organisation');
+$sl = Tenancy::create('Trusted Org', 'trusted-org', 'Tee Admin', 'teeadmin', 'tee@trusted.test', 'Tmp-Pw-4829x!K', 'Head Office', 'HQ', [], true);
+$tt = Tenancy::find('trusted-org'); $GLOBALS['__tenantDbs'][] = $tt['db_name'];
+tenant_use($tt); eq((int)val("SELECT must_change_password FROM users WHERE username = 'teeadmin'"), 1, 'an administrator created by the system administrator must choose their own password at first sign-in'); tenant_use(null);
+as_('admin', $A);
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();

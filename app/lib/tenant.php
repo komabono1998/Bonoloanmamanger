@@ -69,6 +69,8 @@ final class Tenancy
     /** Does the sign-in page list the organisations and their codes? On except in production, where it is off unless SHOW_ORG_LIST=1 (the list tells strangers who uses the system). */
     public static function listVisible(): bool
     {
+        $s = self::platformSetting('show_org_list');
+        if ($s === '1' || $s === '0') return $s === '1';
         $v = env('SHOW_ORG_LIST');
         return $v === null || $v === '' ? !is_production() : $v === '1';
     }
@@ -81,10 +83,42 @@ final class Tenancy
         return $out;
     }
 
+    /** A platform-wide choice made by the main organisation's administrator (Administration -> Organisations). '' = follow the server default. */
+    public static function platformSetting(string $key): string
+    {
+        return (string)in_primary(function () use ($key) { try { return setting($key); } catch (Throwable $e) { return ''; } });
+    }
+
     public static function enabled(): bool
     {
+        $s = self::platformSetting('allow_org_registration');
+        if ($s === '1' || $s === '0') return $s === '1';
         $v = env('SELF_REGISTRATION');
         return $v === null || $v === '' ? !is_production() : $v === '1';
+    }
+
+    /** May a person sign in with just their e-mail address and password, without typing the organisation code? */
+    public static function emailDiscovery(): bool { return self::platformSetting('email_org_discovery') !== '0'; }
+
+    /**
+     * Sign-in with an e-mail address and no organisation code: the organisations whose active user with this address has this password.
+     * Nothing is revealed unless the password is right.
+     */
+    public static function organisationsForCredentials(string $email, string $password): array
+    {
+        $email = strtolower(trim($email));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') return [];
+        $orig = tenant(); $found = [];
+        foreach (self::all() as $t) {
+            if ($t['status'] !== 'active') continue;
+            try {
+                tenant_use($t);
+                $u = row("SELECT password_hash FROM users WHERE status = 'active' AND lower(email) = ? ORDER BY id LIMIT 1", [$email]);
+                if ($u && password_verify($password, $u['password_hash'])) $found[] = $t;
+            } catch (Throwable $e) { /* unreadable organisation: skipped */ }
+        }
+        tenant_use($orig);
+        return $found;
     }
 
     private static function inPrimary(callable $fn) { return in_primary($fn); }
@@ -126,7 +160,7 @@ final class Tenancy
     }
 
     /** Create a new organisation: its own database, its first branch and its System Administrator. Returns the slug. */
-    public static function create(string $name, string $slug, string $adminName, string $username, string $email, string $password, string $branchName = 'Head Office', string $branchCode = 'HQ', array $profile = []): string
+    public static function create(string $name, string $slug, string $adminName, string $username, string $email, string $password, string $branchName = 'Head Office', string $branchCode = 'HQ', array $profile = [], bool $trusted = false): string
     {
         must(self::primaryInstalled(), 'Set up the first organisation before adding others.');
         $name = clean($name); $slug = strtolower(trim($slug));
@@ -136,9 +170,9 @@ final class Tenancy
         must($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) !== false, 'Enter a valid email address.');
         password_policy_check($password);
         $ip = client_ip();
-        self::inPrimary(function () use ($slug, $ip) {
+        self::inPrimary(function () use ($slug, $ip, $trusted) {
             must(!val('SELECT COUNT(*) FROM tenants WHERE slug = ?', [$slug]), 'That organisation code is already taken.');
-            must((int)val('SELECT COUNT(*) FROM tenants WHERE created_ip = ? AND created_at > ?', [$ip, date('Y-m-d H:i:s', time() - 3600)]) < 3, 'Too many organisations were created from this address recently. Try again later.');
+            must($trusted || (int)val('SELECT COUNT(*) FROM tenants WHERE created_ip = ? AND created_at > ?', [$ip, date('Y-m-d H:i:s', time() - 3600)]) < 3, 'Too many organisations were created from this address recently. Try again later.');
         });
         $row = ['slug' => $slug, 'name' => $name, 'driver' => db_driver(), 'status' => 'active', 'created_at' => now(), 'created_ip' => $ip];
         if (db_is_pg()) {
@@ -159,6 +193,7 @@ final class Tenancy
             $_SESSION = $_SESSION ?? [];
             $uid = install_system($name, $adminName, $username, $password, $branchName ?: 'Head Office', $branchCode ?: 'HQ', $profile);
             if ($email !== '') q('UPDATE users SET email = ? WHERE id = ?', [$email, $uid]);
+            if ($trusted) q('UPDATE users SET must_change_password = 1 WHERE id = ?', [$uid]);
         } catch (Throwable $e) {
             tenant_use($keep);
             self::inPrimary(fn() => q("UPDATE tenants SET status = 'failed' WHERE id = ?", [$id]));

@@ -82,6 +82,7 @@ function setting_defaults(): array
         'session_timeout_min' => '15',
         'password_min_length' => '10',
         'password_max_age_days' => '0',
+        'allow_org_registration' => '', 'show_org_list' => '', 'email_org_discovery' => '1',
         'financial_year_start' => '1', 'receipt_title' => 'PAYMENT RECEIPT',
         'password_complexity' => '1', 'password_history' => '5', 'lockout_attempts' => '5', 'lockout_minutes' => '5',
         'mfa_enforced' => '1',

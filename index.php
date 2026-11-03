@@ -48,6 +48,7 @@ $ROUTES = [
     'trace'         => ['trace', 'audit.own|audit.financial|audit.branch|audit.all|audit.technical', 'Administration', 'Transaction Trace'],
     'users'         => ['users', 'user.manage', 'Administration', 'Users & Access'],
     'branchperf'    => ['branchperf', 'compliance.view|branch.manage|authority.branch|branch.all', 'Overview', 'Branch Performance'],
+    'organisations' => ['organisations', 'settings.manage', 'Administration', 'Organisations'],
     'branches'      => ['branches', 'branch.manage', 'Administration', 'Branches'],
     'settings'      => ['settings', 'settings.manage|settings.policy|limits.manage|branch.settings', 'Administration', 'Settings & Limits'],
     'eodsys'        => ['eodsys', 'eod.run|backup.manage|system.health', 'Administration', 'End of Day'],
