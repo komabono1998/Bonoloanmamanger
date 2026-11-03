@@ -2206,6 +2206,17 @@ ok((bool)val("SELECT COUNT(*) FROM role_permissions WHERE role = 'System Adminis
 $offIds = array_column(rows("SELECT id FROM users WHERE role IN ('Loan Officer','Branch Manager','COO','System Administrator')"), 'id');
 ok(in_array((int)$U['admin'], array_map('intval', $offIds), true), 'the administrator can be chosen as a loan officer in lists and filters');
 
+
+// ============================================================ choosing the organisation at sign-in
+section('Sign-in organisation: codes and names resolve, anything else is refused');
+tenant_use(null);
+eq(Tenancy::resolve('acme-finance')['slug'] ?? null, 'acme-finance', 'an organisation is found by its code');
+eq(Tenancy::resolve('  ACME-Finance ')['slug'] ?? null, 'acme-finance', 'capitals and spaces do not matter');
+eq(Tenancy::resolve('Acme Finance')['slug'] ?? null, 'acme-finance', 'the organisation name works as well as the code');
+eq(Tenancy::resolve('acmefinance')['slug'] ?? null, 'acme-finance', 'dashes and spaces are ignored when matching');
+eq(Tenancy::resolve('not-a-real-org'), null, 'an unknown code finds nothing');
+eq(Tenancy::resolve(''), null, 'an empty code finds nothing (the main organisation)');
+
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();

@@ -16,6 +16,7 @@ if (is_post()) {
     try {
         csrf_check();
         if ($fresh) throw new AppError('No organisation has been set up on this system yet. Choose "Set up a new organisation" below.');
+        if (trim((string)post('org')) !== '' && !empty($GLOBALS['__tenant_unknown'])) throw new AppError('There is no organisation with the code "' . trim((string)post('org')) . '". Check the code with your administrator, or clear the box to sign in to ' . business_name() . '.');
         if (post('step') === 'mfa') {
             if (verify_mfa_login((string)post('code'))) finish_login();
             flash('error', 'That code is not valid. Check the time on your phone or use a recovery code.');
@@ -29,7 +30,7 @@ if (is_post()) {
     } catch (AppError $e) {
         flash('error', $e->getMessage());
     }
-    redirect(url('login'));
+    redirect(url('login', trim((string)post('org')) !== '' && !empty($GLOBALS['__tenant_unknown']) ? ['org' => trim((string)post('org'))] : []));
 }
 ?>
 <div class="card login-card">

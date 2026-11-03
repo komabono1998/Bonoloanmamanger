@@ -46,6 +46,17 @@ final class Tenancy
 
     private static function inPrimary(callable $fn) { return in_primary($fn); }
 
+    /** The organisation a person typed: its code, or its name (any capitals, extra spaces or dashes). Null if there is none. */
+    public static function resolve(string $input): ?array
+    {
+        $in = strtolower(trim($input));
+        if ($in === '') return null;
+        if ($t = self::find($in)) return $t;
+        $flat = fn(string $s) => preg_replace('/[^a-z0-9]+/', '', strtolower($s));
+        foreach (self::all() as $t) if ($t['status'] === 'active' && ($flat($t['name']) === $flat($in) || $flat($t['slug']) === $flat($in))) return $t;
+        return null;
+    }
+
     public static function find(string $slug): ?array
     {
         if (!tenant_valid_slug($slug)) return null;
@@ -142,8 +153,14 @@ function tenant_boot(): void
         if ($explicit && isset($_COOKIE['bono_org'])) setcookie('bono_org', '', ['expires' => time() - 3600, 'path' => '/']);
         return;
     }
-    $t = Tenancy::find($slug);
-    if (!$t) { $GLOBALS['__tenant_unknown'] = $slug; return; }
+    $t = Tenancy::resolve($slug);
+    if (!$t) {
+        // the main organisation may also be named by its own name or code
+        try { if (is_installed() && $explicit && in_array(preg_replace('/[^a-z0-9]+/', '', $slug), [preg_replace('/[^a-z0-9]+/', '', strtolower(business_name())), preg_replace('/[^a-z0-9]+/', '', strtolower((string)setting('institution_code')))], true)) { if (isset($_COOKIE['bono_org'])) setcookie('bono_org', '', ['expires' => time() - 3600, 'path' => '/']); return; } } catch (Throwable $e) {}
+        $GLOBALS['__tenant_unknown'] = $slug;
+        return;
+    }
+    $slug = $t['slug'];
     tenant_use($t);
     if ($explicit) setcookie('bono_org', $slug, ['expires' => time() + 86400 * 365, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => request_is_https()]);
 }
