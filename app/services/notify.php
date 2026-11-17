@@ -34,7 +34,8 @@ final class Notify
     {
         try {
             if ($dedupe !== null && val('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND dedupe = ?', [$userId, $dedupe])) return false;
-            insert('notifications', ['user_id' => $userId, 'branch_id' => $branch, 'kind' => $kind, 'title' => $title, 'body' => $body, 'url' => $url ? url($url[0], $url[1] ?? []) : null,
+            insert('notifications', ['user_id' => $userId, 'branch_id' => $branch, 'kind' => $kind, 'title' => $title, 'body' => $body, 'url' => $url ? http_build_query(['p' => $url[0]] + ($url[1] ?? [])) : null,   // the query only: the web address is built when it is shown, so it is right on any server or folder
+               
                 'ref_type' => $refType, 'ref_id' => $refId === null ? null : (string)$refId, 'dedupe' => $dedupe, 'created_at' => now()]);
             if (self::emailEnabled()) {
                 $email = $email ?? val('SELECT email FROM users WHERE id = ?', [$userId]);
@@ -91,6 +92,14 @@ final class Notify
     }
 
     // ------------------------------------------------------------------ the bell
+    /** The link of a stored notice, on this server's address. (Older notices stored a full path: only its query is used.) */
+    public static function href(?string $stored): ?string
+    {
+        if ($stored === null || $stored === '') return null;
+        $q = str_contains($stored, '?') ? substr($stored, strpos($stored, '?') + 1) : $stored;
+        return base_url() . '/index.php?' . $q;
+    }
+
     public static function unread(?int $userId = null): int { return (int)val('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL', [$userId ?? uid()]); }
     public static function markRead(int $id): void { q('UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL', [now(), $id, uid()]); }
     public static function markAllRead(): void { q('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL', [now(), uid()]); }

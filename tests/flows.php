@@ -5,7 +5,8 @@
  *
  *   php tests/flows.php http://127.0.0.1:8097 [admin_user admin_pass]
  *
- * Needs a throw-away database seeded with `php tools/seed_demo.php` (the demo admin is "admin"). Never run against production.
+ * Needs a throw-away database made by `php tests/make_flow_db.php` (a fresh install with a Gulu branch; administrator siteadmin). Never run against production.
+ *   BONO_DB=<new file> php tests/make_flow_db.php ; BONO_DB=<same file> php -S 127.0.0.1:8097 -t . ; php tests/flows.php http://127.0.0.1:8097
  */
 if (PHP_SAPI !== 'cli') exit('CLI only');
 require __DIR__ . '/http.php';
@@ -530,6 +531,15 @@ $lob->get($lob->url('backup', ['a' => 'export']));
 step('a Loan Officer cannot export all data', $lob->code === 403, 'status ' . $lob->code);
 $admin->get($admin->url('audit', ['from' => '2000-01-01']));
 step('long tables are rendered for paging in the browser', str_contains($admin->body, 'datatable') && str_contains(file_get_contents(__DIR__ . '/../assets/app.js'), 'pg-size'), info($admin));
+
+// ================================================================= stale links lead somewhere useful
+echo "\n== Stale links and hidden buttons\n";
+$fb2 = $W['fbm' . $sfx];
+$fb2->get($fb2->url('approvals', ['id' => $loanId]));
+step('a link to an application that was already decided opens its loan file, not an error', $fb2->code === 200 && str_contains($fb2->lastUrl, 'p=loan') && str_contains($fb2->body, 'no longer waiting for approval'), $fb2->lastUrl . ' ' . $fb2->code);
+$lo3 = $W['flo' . $sfx];
+$lo3->get($lo3->url('loan', ['id' => $loanId]));
+step('a Loan Officer is not offered the disbursement voucher they cannot print', !str_contains($lo3->body, 'doc=voucher') && !str_contains($lo3->body, 'doc=disbreceipt'), $lo3->lastUrl);
 
 echo "\n== Summary\n";
 echo "Passed: $pass   Failed: $fail\n";

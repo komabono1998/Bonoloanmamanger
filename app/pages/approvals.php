@@ -26,6 +26,8 @@ if ($id) {
     $own = (int)$l['officer_id'] === (int)uid();
     $isAdjust = $l['status'] === 'Approved';
     if ($own) echo '<div class="notice bad">You originated this application and cannot approve it. Ask another authorized manager.</div>';
+    $stale = !in_array($l['status'], ['Submitted', 'Under Review', 'Approved'], true) || ($isAdjust && !can('loan.adjust'));
+    if ($stale && !is_post()) { flash('info', $l['loan_no'] . ' is no longer waiting for approval (status: ' . $l['status'] . '). Here is the loan file.'); redirect(url('loan', ['id' => $id])); }
     if (!in_array($l['status'], ['Submitted', 'Under Review', 'Approved'], true)) throw new AppError('This loan is not awaiting approval (status: ' . $l['status'] . ').');
     if ($isAdjust && !can('loan.adjust')) throw new AppError('This loan is already approved. You do not have permission to adjust approved terms.');
     if (!$assess) echo '<div class="notice">No credit assessment has been recorded.' . (setting('assessment_required') === '1' ? ' Approval needs an authorized exception reason.' : '') . '</div>';

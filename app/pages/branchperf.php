@@ -20,7 +20,7 @@ tabs(['compare' => 'Comparison', 'monitor' => 'Head office monitor', 'transfers'
 
 if (in_array($tab, ['compare', 'transfers'], true)) {
     echo '<form class="filters" method="get" action="' . e(base_url() . '/index.php') . '"><input type="hidden" name="p" value="branchperf"><input type="hidden" name="tab" value="' . e($tab) . '">';
-    echo '<label>Period<select name="preset" onchange="this.form.submit()">';
+    echo '<label>Period<select name="preset" data-autosubmit>';
     foreach ($presets as $k => $l) echo '<option value="' . e($k) . '"' . ($k === $pre ? ' selected' : '') . '>' . e($l) . '</option>';
     echo '</select></label><span class="muted">' . e(fmt_date($from)) . ' to ' . e(fmt_date($to)) . '</span></form>';
 }
@@ -53,7 +53,7 @@ if ($tab === 'compare') {
     data_table(['name' => 'Branch', 'manager' => 'Manager', 'status_active' => ['Status', 'badge'], 'business_date' => ['Business date', 'date'], 'eod_status' => ['End of Day', 'badge'], 'last_closed' => ['Last closed', 'date'],
         'open_tills' => ['Open tills', 'num'], 'unreconciled' => ['Unreconciled', 'num'], 'variance' => ['Till variance', 'money'], 'pending_loans' => ['Loans to approve', 'num'], 'pending_other' => ['Other approvals', 'num'],
         'overdue' => ['Overdue loans', 'num'], 'last_activity' => ['Last activity', 'dt']], $rows, ['class' => 'nofilter']);
-    echo '</div><p class="muted">Read-only. Approvals and End of Day happen in each branch; <a href="' . e(url('compliance')) . '">Branch Compliance</a> lists the exceptions.</p>';
+    echo '</div><p class="muted">Read-only. Approvals and End of Day happen in each branch.' . (can('compliance.view') ? ' <a href="' . e(url('compliance')) . '">Branch Compliance</a> lists the exceptions.' : '') . '</p>';
 } elseif ($tab === 'transfers') {
     $rows = BranchPerf::interBranch($from, $to);
     echo '<div class="kpis">' . kpi('Transfers', num(count($rows))) . kpi('Completed', ugx(array_sum(array_map(fn($r) => $r['status'] === 'Completed' ? (int)$r['amount'] : 0, $rows)))) . kpi('Waiting for approval', num(count(array_filter($rows, fn($r) => $r['status'] === 'Pending'))), '', 'warn') . '</div>';

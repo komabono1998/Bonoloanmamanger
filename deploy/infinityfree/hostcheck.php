@@ -11,8 +11,8 @@ $rows = [];
 $add = function (string $what, bool $ok, string $detail = '', bool $required = true) use (&$rows) { $rows[] = [$what, $ok, $detail, $required]; };
 
 $add('PHP 8.1 or newer', version_compare(PHP_VERSION, '8.1.0', '>='), 'This server runs PHP ' . PHP_VERSION);
-foreach (['pdo' => true, 'pdo_sqlite' => true, 'sqlite3' => false, 'mbstring' => true, 'iconv' => true, 'openssl' => true, 'json' => true, 'ctype' => true, 'fileinfo' => false, 'curl' => false, 'zlib' => true, 'gd' => false, 'zip' => false] as $ext => $req) {
-    $add('Extension ' . $ext, extension_loaded($ext), $req ? 'required' : 'optional', $req);
+foreach (['pdo' => true, 'pdo_sqlite' => true, 'sqlite3' => false, 'mbstring' => true, 'iconv' => true, 'openssl' => true, 'json' => true, 'ctype' => true, 'fileinfo' => false, 'curl' => false, 'zlib' => true, 'gd' => false, 'zip' => false, 'phar' => false] as $ext => $req) {
+    $add('Extension ' . $ext, extension_loaded($ext), $req ? 'required' : ($ext === 'phar' ? 'optional: needed for the full data export and for archiving uploaded documents in backups' : 'optional'), $req);
 }
 $sqliteOk = false; $detail = '';
 if (extension_loaded('pdo_sqlite')) {

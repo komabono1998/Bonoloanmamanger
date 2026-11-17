@@ -39,6 +39,7 @@ final class Tenancy
     private const RESERVED = ['default', 'admin', 'api', 'www', 'app', 'login', 'register', 'setup', 'support', 'system', 'bono', 'root', 'test'];
 
     // ------------------------------------------------------------------ the organisation code
+    private static array $issued = [];
     private const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // no 0/O/1/I/L: nothing to misread on a phone screen
 
     /** Letters and digits only, capitals: how a typed code is compared (EMG-7KQ3, emg 7kq3 and EMG7KQ3 are the same code). */
@@ -51,11 +52,12 @@ final class Tenancy
         if (strlen($letters) < 3) $letters = strtoupper(substr(preg_replace('/[^A-Za-z]/', '', $name) . 'ORG', 0, 3));
         $prefix = substr($letters, 0, 3);
         $taken = self::inPrimary(fn() => array_merge(array_column(rows('SELECT org_code FROM tenants WHERE org_code IS NOT NULL'), 'org_code'), [(string)val("SELECT value FROM settings WHERE key = 'org_code'")]));
-        $taken = array_map([self::class, 'normalizeCode'], $taken);
+        $taken = array_merge(array_map([self::class, 'normalizeCode'], $taken), self::$issued);   // and none handed out earlier in this same request
         do {
             $tail = ''; for ($i = 0; $i < 4; $i++) $tail .= self::CODE_CHARS[random_int(0, strlen(self::CODE_CHARS) - 1)];
             $code = $prefix . '-' . $tail;
         } while (in_array(self::normalizeCode($code), $taken, true));
+        self::$issued[] = self::normalizeCode($code);
         return $code;
     }
 

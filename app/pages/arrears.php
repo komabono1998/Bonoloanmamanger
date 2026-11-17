@@ -1,6 +1,6 @@
 <?php
 $title = 'Arrears & defaulters';
-foreach (accessible_branch_ids() as $__b) Loans::refreshStatuses(null, (int)$__b);
+foreach (accessible_branch_ids() as $__b) Loans::refreshStatusesCached((int)$__b);
 $asOf = reporting_date();
 $a = get('a');
 $tab = get('tab', 'dashboard');

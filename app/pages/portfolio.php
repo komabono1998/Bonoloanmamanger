@@ -1,6 +1,6 @@
 <?php
 $title = 'Loan portfolio';
-foreach (accessible_branch_ids() as $__b) Loans::refreshStatuses(null, (int)$__b);
+foreach (accessible_branch_ids() as $__b) Loans::refreshStatusesCached((int)$__b);
 $asOf = reporting_date();
 $q = get('q'); $st = get('status', 'open'); $of = (int)get('officer'); $soon = get('soon');
 $w = ['l.disbursed_at IS NOT NULL', branch_scope('l.branch_id', branch_filter_ids((int)get('branch'))) . loan_scope('l')]; $p = [];

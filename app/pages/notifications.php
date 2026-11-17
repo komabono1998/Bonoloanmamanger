@@ -17,7 +17,7 @@ if ($tab === 'mine') {
     echo '</div>';
     $items = rows('SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 200', [uid()]);
     data_table(['created_at' => ['When', 'dt'], 'kind' => ['Type', fn($r) => e(Notify::KINDS[$r['kind']] ?? $r['kind'])], 'title' => ['Notice', fn($r) => ($r['read_at'] ? '' : '<b>') . e($r['title']) . ($r['read_at'] ? '' : '</b>') . '<br><small class="muted">' . e($r['body']) . '</small>'],
-        'go' => ['', fn($r) => $r['url'] ? '<a class="btn sm primary" href="' . e($r['url']) . '">Open</a>' : ''],
+        'go' => ['', fn($r) => $r['url'] ? '<a class="btn sm primary" href="' . e(Notify::href($r['url'])) . '">Open</a>' : ''],
         'read_at' => ['Read', fn($r) => $r['read_at'] ? e(fmt_dt($r['read_at'])) : badge('Pending')]], $items, ['empty' => 'Nothing yet. You will be told here when something needs you.', 'class' => 'nofilter']);
     echo '</div>';
 } else {

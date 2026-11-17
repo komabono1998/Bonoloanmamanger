@@ -94,6 +94,7 @@ function principal_roles(): array
 /** The System Administrator is the super administrator: every permission in the system, including any added later. Keeps the role's stored rights in step with the code. */
 function sync_admin_role(): void
 {
+    if (!(int)val("SELECT COUNT(*) FROM roles WHERE role = 'System Administrator'")) return;   // a brand-new system: the roles are created with the reference data
     $have = (int)val("SELECT COUNT(*) FROM role_permissions WHERE role = 'System Administrator'");
     if ($have === count(all_permissions())) return;
     foreach (all_permissions() as $p) q("INSERT INTO role_permissions(role, permission) VALUES ('System Administrator', ?) ON CONFLICT (role, permission) DO NOTHING", [$p]);

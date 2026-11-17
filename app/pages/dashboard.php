@@ -51,7 +51,7 @@ $f = [
 if (portfolio_restricted()) $f['officer'] = (int)uid();
 if (!is_date($f['from'])) $f['from'] = date('Y-m-01', strtotime($asOf));
 if (!is_date($f['to'])) $f['to'] = $asOf;
-foreach ($only ?? accessible_branch_ids() as $bid) Loans::refreshStatuses(null, (int)$bid);
+foreach ($only ?? accessible_branch_ids() as $bid) Loans::refreshStatusesCached((int)$bid);
 
 $lw = [$BL]; $lp = [];
 if ($f['officer']) { $lw[] = 'l.officer_id = ?'; $lp[] = $f['officer']; }

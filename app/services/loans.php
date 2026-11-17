@@ -612,6 +612,19 @@ final class Loans
         return ['days' => $since ? days_between($since, $asOf) : 0, 'since' => $since, 'amount' => $amount];
     }
 
+    /**
+     * The same refresh for a whole branch, for screens that only need it to be fresh: it runs at most once every ten minutes per branch and business
+     * date (every payment, restructure and End of Day refreshes the loans it touches at once). Keeps the dashboard fast with thousands of loans.
+     */
+    public static function refreshStatusesCached(int $branch): void
+    {
+        $key = 'cache.status_refresh.' . $branch; $date = reporting_date($branch);
+        $memo = explode('|', (string)val('SELECT value FROM settings WHERE key = ?', [$key]));
+        if (($memo[0] ?? '') === $date && time() - (int)($memo[1] ?? 0) < 600) return;
+        self::refreshStatuses(null, $branch);
+        set_setting($key, $date . '|' . time(), null, false);
+    }
+
     /** Recompute Active/Overdue status, overdue-since date and automatic collection status for open loans. */
     public static function refreshStatuses(?int $onlyLoan = null, ?int $branch = null): void
     {

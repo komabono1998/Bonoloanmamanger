@@ -29,6 +29,12 @@ $_SESSION = [];
 echo "Database engine: " . db_driver() . "\n";
 
 $pass = 0; $fail = 0;
+$phpIssues = [];
+set_error_handler(function ($no, $msg, $file, $line) use (&$phpIssues) {
+    if (!(error_reporting() & $no)) return false;   // silenced with @
+    $phpIssues[] = basename($file) . ':' . $line . ' ' . $msg;
+    return true;
+});
 function section(string $s): void { echo "\n== $s\n"; }
 function ok($cond, string $msg): void
 {
@@ -2075,6 +2081,11 @@ as_('lo', $A);
 Notify::markAllRead();
 eq((int)val('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL', [$bmId]), 0, 'one person marking their own notices does not touch another person\'s');
 
+// a notice stores where to go, not a web address: it stays right on any server, folder or domain
+$nid = (int)val("SELECT id FROM notifications WHERE dedupe = 'probe:1' ORDER BY id LIMIT 1");
+eq((string)val('SELECT url FROM notifications WHERE id = ?', [$nid]), 'p=approvals&id=1', 'a notice stores only the page and its parameters');
+eq(Notify::href('p=approvals&id=1'), base_url() . '/index.php?p=approvals&id=1', 'the link is built from the current address when shown');
+eq(Notify::href('/some-old-folder/index.php?p=loan&id=4'), base_url() . '/index.php?p=loan&id=4', 'an older stored full path is rebuilt on the current address');
 // e-mail copy to a client who has an address
 set_setting('smtp_host', 'localhost', 1); set_setting('notify_client_email', '1', 1);
 $cidE = mkclient('Email Client', 'CM90012E345678', '0772900123', $A); q('UPDATE clients SET email = ? WHERE id = ?', ['client@example.test', $cidE]);
@@ -2289,6 +2300,28 @@ ok(Tenancy::recordMatches(['org_code' => 'ZZZ-0000'] + $acme) === false, 'a reco
 tenant_use($acme); eq(org_code(), $acme['org_code'], 'inside an organisation, org_code() is that organisation\'s code'); tenant_use(null);
 eq(org_code(), $pc, 'and in the main organisation it is the main code');
 
+
+// ============================================================ status refresh cache, notification branch capture
+section('Performance and notices: cached status refresh, transfer request notice');
+as_('admin', $A);
+q("DELETE FROM settings WHERE key = 'cache.status_refresh.$A'");
+Loans::refreshStatusesCached($A);
+$memo = explode('|', (string)val("SELECT value FROM settings WHERE key = ?", ['cache.status_refresh.' . $A]));
+eq($memo[0], reporting_date($A), 'the first view refreshes the branch\'s loans and remembers the business date');
+$ts1 = (int)$memo[1];
+q("UPDATE settings SET value = ? WHERE key = ?", [reporting_date($A) . '|' . ($ts1 - 7200), 'cache.status_refresh.' . $A]);
+Loans::refreshStatusesCached($A);
+ok((int)explode('|', (string)val("SELECT value FROM settings WHERE key = ?", ['cache.status_refresh.' . $A]))[1] >= $ts1, 'after ten minutes it refreshes again');
+$stamp = (string)val("SELECT value FROM settings WHERE key = ?", ['cache.status_refresh.' . $A]);
+Loans::refreshStatusesCached($A);
+eq((string)val("SELECT value FROM settings WHERE key = ?", ['cache.status_refresh.' . $A]), $stamp, 'within ten minutes it does not repeat the work');
+// the transfer request notice names the right branch (it once used an undefined variable)
+as_('fo', $A);
+$trId = CashBook::requestTransfer($mm, $safeA, 1000, 'Test transfer for the notice', 'TR-NOTICE');
+ok((int)val("SELECT COUNT(*) FROM notifications WHERE ref_type = 'cash_transfer_request' AND ref_id = ? AND branch_id = ?", [(string)$trId, $A]) >= 1, 'the transfer request notice is recorded against the sending branch');
+
+section('Code health: no PHP warnings, notices or deprecations during the whole run');
+ok(!$phpIssues, 'the suite ran without a single PHP warning or notice' . ($phpIssues ? ' — first: ' . implode(' | ', array_slice(array_unique($phpIssues), 0, 5)) : ''));
 echo "\n----------------------------------------\n";
 echo "Passed: $pass   Failed: $fail   (" . db_driver() . ")\n";
 db_close();

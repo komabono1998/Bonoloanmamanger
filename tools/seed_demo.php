@@ -9,6 +9,7 @@
  * Refuses to run on a system that already holds clients. All demo accounts share the password below and MFA is not
  * required in the demo - deactivate these accounts and turn MFA on (Settings -> Security) before real use.
  */
+if (PHP_SAPI !== 'cli') { http_response_code(403); exit('Run from the command line.'); }
 const DEMO_PASSWORD = 'Demo@2026pass';
 
 require __DIR__ . '/../app/bootstrap.php';
