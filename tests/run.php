@@ -2376,6 +2376,18 @@ set_setting('approval_levels', '2', 1); set_setting('approval_level_names', '', 
 eq(Approvals::levels(), ['Branch Manager', 'COO'], 'two levels again');
 q("DELETE FROM approval_limits WHERE category = 'loan'"); q('DELETE FROM approval_level_limits');
 
+// ============================================================ the institution code is made, not typed
+section('Institution code: made from the organisation name and kept');
+as_('admin', $A);
+$keepName = setting('business_name'); $keepCode = setting('institution_code');
+set_setting('business_name', 'Green Valley Savings', 1); set_setting('institution_code', '', 1);
+eq(institution_code(), 'GVS', 'a missing code is made from the initials of the organisation name');
+eq(setting('institution_code'), 'GVS', 'and kept, so staff IDs stay the same');
+set_setting('business_name', 'Totally Different Name', 1);
+eq(institution_code(), 'GVS', 'even when the organisation is renamed');
+set_setting('business_name', 'Bono', 1); set_setting('institution_code', '', 1);
+eq(institution_code(), 'BON', 'a one-word name gives its first three letters');
+set_setting('business_name', $keepName, 1); set_setting('institution_code', $keepCode, 1);
 section('Code health: no PHP warnings, notices or deprecations during the whole run');
 ok(!$phpIssues, 'the suite ran without a single PHP warning or notice' . ($phpIssues ? ' — first: ' . implode(' | ', array_slice(array_unique($phpIssues), 0, 5)) : ''));
 echo "\n----------------------------------------\n";

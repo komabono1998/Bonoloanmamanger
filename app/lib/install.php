@@ -27,11 +27,17 @@ function seed_reference_data(): void
     }
 }
 
-/** Institution code used in staff IDs, e.g. EMG. Set once from the institution name; editable in the profile. */
+/**
+ * Institution code used in staff IDs, e.g. EMG-S-0001. Nobody types it: it is made from the organisation name the first time it is needed
+ * (installation, or the first staff ID of an organisation that has none yet) and then kept, so staff IDs stay the same if the name changes.
+ */
 function institution_code(): string
 {
     $c = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', setting('institution_code')));
-    return $c !== '' ? $c : institution_code_from(business_name());
+    if ($c !== '') return $c;
+    $c = institution_code_from(business_name());
+    if (is_installed()) { try { set_setting('institution_code', $c, null, false); } catch (Throwable $e) { error_log($e->getMessage()); } }
+    return $c;
 }
 
 /** Give a user the next unique staff ID, e.g. EMG-S-0001. IDs are never reused. */
@@ -68,7 +74,7 @@ function install_system(string $businessName, string $fullName, string $username
         seed_reference_data();
         backfill_role_levels();
         if ($businessName !== '') set_setting('business_name', $businessName, null, false);
-        $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($profile['institution_code'] ?? '')));
+        $code = '';   // always made from the organisation name
         must($code === '' || (strlen($code) >= 2 && strlen($code) <= 6), 'Institution code must be 2-6 letters or numbers.');
         set_setting('institution_code', $code ?: institution_code_from($businessName ?: 'Bono'), null, false);
         foreach (['business_address', 'business_city', 'business_phone', 'business_email', 'registration_no', 'tax_id'] as $k) if (!empty($profile[$k])) set_setting($k, trim((string)$profile[$k]), null, false);

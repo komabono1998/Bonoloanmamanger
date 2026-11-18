@@ -597,6 +597,10 @@ $em = new Web($base); $em->get($em->url('login')); $em->submitByField('password'
 preg_match('~<title>([^<]*)~', $em->body, $t3);
 step('email and password alone find the organisation', str_contains($t3[1] ?? '', $orgName), $t3[1] ?? '');
 
+// ================================================================= the institution code is shown, not typed
+$admin->get($admin->url('settings', ['tab' => 'business']));
+step('the institution code is shown, made for the organisation, and cannot be typed over', preg_match('~name="institution_code"[^>]*readonly~', $admin->body) === 1 && preg_match('~name="institution_code"[^>]*value="[A-Z0-9]{2,6}"~', $admin->body) === 1, info($admin));
+
 echo "\n== Summary\n";
 echo "Passed: $pass   Failed: $fail\n";
 if ($failures) echo "Failures:\n - " . implode("\n - ", $failures) . "\n";

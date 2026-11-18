@@ -13,7 +13,7 @@ function group_allowed(string $perm): bool
 $GROUPS = [
     'business' => ['Institution profile', 'settings.manage', [
         'business_name' => ['Institution name', 'text'], 'business_tagline' => ['Tagline (optional)', 'text', 'Shown under the name on documents.'],
-        'institution_code' => ['Institution code', 'text', 'Short code used in staff IDs, e.g. EMG-S-0001 (2–6 letters/numbers).'], 'registration_no' => ['Registration number', 'text'], 'tax_id' => ['Tax ID (TIN)', 'text'],
+        'institution_code' => ['Institution code (made for you)', 'static', 'Made from your organisation name and used at the start of staff IDs, for example EMG-S-0001. It stays the same even if the name changes.'], 'registration_no' => ['Registration number', 'text'], 'tax_id' => ['Tax ID (TIN)', 'text'],
         'business_address' => ['Street / address', 'text'], 'business_city' => ['Town / district', 'text'], 'business_country' => ['Country', 'text'],
         'business_phone' => ['Telephone', 'text'], 'business_phone2' => ['Alternative telephone', 'text'], 'business_email' => ['Email', 'text'], 'business_website' => ['Website', 'text'],
         'brand_color' => ['Brand colour', 'color', 'Colours the whole interface (menu, buttons, charts) and the letterhead line on documents.'],
@@ -115,6 +115,7 @@ if ($a === 'save') post_action(function () use ($GROUPS, $tab) {
     tx(function () use ($g) {
         foreach ($g[2] as $key => $def) {
             $type = $def[1];
+            if ($type === 'static') continue;   // shown for information, never typed
             if ($key === 'smtp_pass') {
                 $pw = (string)($_POST[$key] ?? '');
                 if ($pw !== '') set_setting($key, encrypt_secret($pw), uid(), false);
@@ -144,7 +145,7 @@ if ($a === 'save') post_action(function () use ($GROUPS, $tab) {
             }
             if ($key === 'inspection_fee_max') must((int)$v >= (int)(($_POST['inspection_fee_min'] ?? '') !== '' ? parse_money($_POST['inspection_fee_min'], 'x', true) : 0), 'Inspection fee maximum must be at least the minimum.');
             if ($key === 'working_days') { $v = implode(',', array_filter(array_map('trim', explode(',', $v)), fn($d) => preg_match('/^[1-7]$/', $d))); must($v !== '', 'Choose at least one working day.'); }
-            if ($key === 'institution_code') { $v = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $v)); must(strlen($v) >= 2 && strlen($v) <= 6, 'Institution code must be 2-6 letters or numbers.'); }
+            if (false && $key === 'institution_code') { $v = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $v)); must(strlen($v) >= 2 && strlen($v) <= 6, 'Institution code must be 2-6 letters or numbers.'); }
             if ($key === 'brand_color') must(preg_match('/^#[0-9A-Fa-f]{6}$/', $v) === 1, 'Brand colour must look like #0B5C4D.');
             if ($key === 'business_email') must($v === '' || filter_var($v, FILTER_VALIDATE_EMAIL), 'Enter a valid email address.');
             if ($key === 'business_website') $v = preg_replace('~^https?://~i', '', $v);
@@ -333,6 +334,10 @@ foreach ($g[2] as $key => $def) {
         echo '<div class="fld span4"><label>' . e($label) . '</label><div class="perm-grid">';
         foreach (Workflow::KYC_KINDS as $k => $n) echo '<label><input type="checkbox" name="' . e($key) . '[]" value="' . e($k) . '"' . (in_array($k, $cur, true) ? ' checked' : '') . '> ' . e($n) . '</label>';
         echo '</div><small>' . e($help) . '</small></div>';
+        continue;
+    }
+    if ($type === 'static') {
+        field($key, $label, ['value' => institution_code(), 'help' => $help, 'attrs' => 'readonly tabindex="-1" style="background:var(--bg);color:var(--muted);cursor:default;font-weight:600;letter-spacing:.04em"']);
         continue;
     }
     if ($type === 'roles') {
