@@ -6,6 +6,14 @@ final class Charts
 
     public static function color(int $i): string { return self::COLORS[$i % count(self::COLORS)]; }
 
+    /** Is this a phone? (the page tells us its width in a cookie; the browser name is the fallback for the very first visit) */
+    public static function narrow(): bool
+    {
+        static $n = null;
+        if ($n === null) $n = (isset($_COOKIE['vw']) && (int)$_COOKIE['vw'] > 0 && (int)$_COOKIE['vw'] < 800) || (!isset($_COOKIE['vw']) && preg_match('/Mobi|Android|iPhone|iPad/i', (string)($_SERVER['HTTP_USER_AGENT'] ?? '')) === 1);
+        return $n;
+    }
+
     /** 1,250,000 -> 1.3M, 45,000 -> 45K */
     public static function short(float $v): string
     {
@@ -39,8 +47,9 @@ final class Charts
     {
         $all = []; foreach ($series as $s) foreach ($s['values'] as $v) $all[] = (float)$v;
         if (!$all || max($all) <= 0) return self::empty($o['empty'] ?? 'Nothing to show for this period yet.');
-        $W = 640; $H = 230; $L = 46; $R = 8; $T = 10; $B = 26;
+        $nw = self::narrow(); $W = $nw ? 360 : 640; $H = $nw ? 250 : 230; $L = $nw ? 42 : 46; $R = 8; $T = 10; $B = 26;
         $max = self::niceMax(max($all)); $n = count($labels); $k = count($series);
+        $every = max(1, (int)ceil($n / ($nw ? 6 : 12)));   // on a phone, name every second or third month so the labels stay readable
         $gw = ($W - $L - $R) / max(1, $n); $bw = max(3, min(26, ($gw * 0.72) / $k));
         $svg = '<svg class="chart" viewBox="0 0 ' . $W . ' ' . $H . '" role="img" aria-label="' . e($o['label'] ?? 'Bar chart') . '">';
         for ($g = 0; $g <= 4; $g++) {
@@ -55,7 +64,7 @@ final class Charts
                 $x = $x0 + $bw * $j; $y = $H - $B - $h;
                 $svg .= '<rect x="' . round($x, 1) . '" y="' . round($y, 1) . '" width="' . round($bw - 1, 1) . '" height="' . round(max($h, $v > 0 ? 1 : 0), 1) . '" rx="2" fill="' . e($s['color'] ?? self::color($j)) . '"><title>' . e($lab . ' · ' . $s['name'] . ': ' . ($o['fmt'] ?? 'number_format')((int)round($v))) . '</title></rect>';
             }
-            $svg .= '<text x="' . round($L + $gw * $i + $gw / 2, 1) . '" y="' . ($H - 8) . '" text-anchor="middle">' . e($lab) . '</text>';
+            if ($i % $every === 0) $svg .= '<text x="' . round($L + $gw * $i + $gw / 2, 1) . '" y="' . ($H - 8) . '" text-anchor="middle">' . e($lab) . '</text>';
         }
         return $svg . '</svg>' . self::legend($series);
     }
@@ -65,7 +74,7 @@ final class Charts
     {
         $all = []; foreach ($series as $s) foreach ($s['values'] as $v) $all[] = (float)$v;
         if (!$all || (max($all) <= 0 && min($all) >= 0)) return self::empty($o['empty'] ?? 'Nothing to show for this period yet.');
-        $W = 640; $H = 230; $L = 46; $R = 12; $T = 10; $B = 26;
+        $nw = self::narrow(); $W = $nw ? 360 : 640; $H = $nw ? 250 : 230; $L = $nw ? 42 : 46; $R = 12; $T = 10; $B = 26;
         $min = min(0, min($all)); $max = self::niceMax(max($all) - $min) + $min;
         $n = count($labels); $step = ($W - $L - $R) / max(1, $n - 1);
         $yOf = fn(float $v) => $T + ($H - $T - $B) * (1 - ($v - $min) / max(1, $max - $min));
@@ -81,7 +90,7 @@ final class Charts
             $svg .= '<polyline points="' . implode(' ', $pts) . '" fill="none" stroke="' . $c . '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>';
             foreach ($s['values'] as $i => $v) $svg .= '<circle cx="' . round($L + $step * $i, 1) . '" cy="' . round($yOf((float)$v), 1) . '" r="3" fill="' . $c . '"><title>' . e(($labels[$i] ?? '') . ' · ' . $s['name'] . ': ' . ($o['fmt'] ?? 'number_format')((int)round($v))) . '</title></circle>';
         }
-        $every = max(1, (int)ceil($n / 12));
+        $every = max(1, (int)ceil($n / ($nw ? 6 : 12)));
         foreach ($labels as $i => $lab) if ($i % $every === 0) $svg .= '<text x="' . round($L + $step * $i, 1) . '" y="' . ($H - 8) . '" text-anchor="middle">' . e($lab) . '</text>';
         return $svg . '</svg>' . self::legend($series);
     }

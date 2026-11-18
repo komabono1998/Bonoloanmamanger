@@ -424,3 +424,39 @@ document.addEventListener('keydown', function (e) {
   var q = document.querySelector('.gsearch input[type=search]');
   if (q) { e.preventDefault(); q.focus(); q.select(); }
 });
+
+/* ---- phones: the dashboard folds into sections (the important ones open), long lists show five rows, the open state is remembered */
+(function () {
+  if (!window.matchMedia || !window.matchMedia('(max-width: 800px)').matches) return;
+  var marks = document.querySelectorAll('.dash-mark');
+  if (marks.length) {
+    var KEY = 'bono-dash-open', saved = {};
+    try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+    marks.forEach(function (m) {
+      var nodes = [], n = m.nextElementSibling;
+      while (n && !n.classList.contains('dash-mark')) { nodes.push(n); n = n.nextElementSibling; }
+      var real = nodes.filter(function (x) { return x.textContent.trim() !== '' || x.querySelector('svg, img, table'); });
+      if (!real.length) { m.remove(); return; }
+      var t = m.getAttribute('data-t'), d = document.createElement('details'), s = document.createElement('summary');
+      d.className = 'dash-sec'; d.open = t in saved ? !!saved[t] : m.getAttribute('data-o') === '1';
+      s.innerHTML = '<span>' + t.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</span><i class="chev" aria-hidden="true"></i>';
+      d.appendChild(s);
+      var body = document.createElement('div'); body.className = 'dash-body'; d.appendChild(body);
+      m.parentNode.insertBefore(d, m);
+      nodes.forEach(function (x) { body.appendChild(x); });
+      m.remove();
+      d.addEventListener('toggle', function () { saved[t] = d.open; try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {} });
+    });
+    document.querySelectorAll('.dash-sec table.datatable').forEach(function (tb) {
+      var rows = Array.prototype.filter.call(tb.tBodies[0].rows, function (r) { return r.cells.length > 1; });
+      if (rows.length <= 5 || tb.closest('.tbl-wrap').nextElementSibling && tb.closest('.tbl-wrap').nextElementSibling.classList.contains('pager')) return;
+      rows.slice(5).forEach(function (r) { r.style.display = 'none'; });
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm dash-more'; b.textContent = 'Show all ' + rows.length;
+      var open = false;
+      b.addEventListener('click', function () { open = !open; rows.slice(5).forEach(function (r) { r.style.display = open ? '' : 'none'; }); b.textContent = open ? 'Show fewer' : 'Show all ' + rows.length; });
+      tb.closest('.tbl-wrap').after(b);
+    });
+  }
+})();
+/* the server draws charts for the width of the screen: tell it */
+try { document.cookie = 'vw=' + window.innerWidth + ';path=/;max-age=31536000;SameSite=Lax'; } catch (e) {}

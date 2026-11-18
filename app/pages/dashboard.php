@@ -85,6 +85,7 @@ $awaitingEod = (int)val("SELECT COUNT(*) FROM eod_records e WHERE e.status IN ('
 
 $scope = $only ? branch_name($only[0]) : (count(accessible_branch_ids()) > 1 ? 'all your branches' : branch_name(branch_id()));
 // ------------------------------------------------------------------ headline view (branch-scoped; ignores the filters further down)
+$mark = fn(string $title, bool $openOnPhone) => print('<div class="dash-mark" data-t="' . e($title) . '" data-o="' . ($openOnPhone ? '1' : '0') . '"></div>');
 $safe = function (string $what, callable $fn) {
     try { $fn(); } catch (Throwable $e) { error_log((string)$e); echo '<div class="notice bad">' . e($what) . ' could not be loaded. Try <a href="' . e($_SERVER['REQUEST_URI'] ?? '') . '">refreshing</a>; if it continues, contact the administrator.</div>'; }
 };
@@ -109,6 +110,14 @@ if (can('settings.manage') && setting('setup_hide_banner') !== '1') {
     if ($__d < $__t) echo '<div class="notice info setup-banner"><span><b>Finish setting up your organisation</b>: ' . $__d . ' of ' . $__t . ' steps done.</span> ' . btn('Open the setup guide', url('start'), 'primary')
         . '<form method="post" action="' . e(url('start', ['a' => 'dismiss'])) . '" style="display:inline">' . csrf_field() . '<input type="hidden" name="back" value="dashboard"><button class="btn sm">Hide</button></form></div>';
 }
+if (can('backup.request') || can('backup.manage')) {
+    $lastBk = Backup::lastSuccess();
+    if (!$lastBk || strtotime($lastBk['at']) < time() - 3 * 86400) echo '<div class="notice bad">No verified backup in the last 3 days. Ask the System Administrator to back up now.</div>';
+}
+if (can('limits.manage') && Approvals::unconfigured()) echo '<div class="notice">Approval limits are not configured for: ' . e(implode(', ', Approvals::unconfigured())) . '. Until configured, nothing is auto-escalated to the COO. <a href="' . e(url('settings', ['tab' => 'limits'])) . '">Configure →</a></div>';
+$pendingInbox = can_any('loan.approve|payment.reverse|expense.approve|till.reconcile|eod.approve') ? count(Approvals::inbox()) : 0;
+if ($pendingInbox) echo '<div class="notice info">You have <b>' . $pendingInbox . '</b> item(s) waiting for your decision. <a href="' . e(url('inbox')) . '">Open My Approvals →</a></div>';
+$mark('Overview', true);
 $safe('The indicators', function () use ($only, $cashSel, $cashAll, $here) {
     $k = DashOverview::kpis($only, $cashSel);
     $tile = fn(string $ic, string $label, string $value, string $sub, string $tone = '', ?string $href = null) => '<' . ($href ? 'a href="' . e($href) . '"' : 'div') . ' class="ov-tile ' . $tone . '"><span class="ov-ic">' . icon($ic, 20) . '</span><div><small>' . e($label) . '</small><b>' . $value . '</b><span class="ov-sub">' . $sub . '</span></div></' . ($href ? 'a' : 'div') . '>';
@@ -136,12 +145,13 @@ $safe('The indicators', function () use ($only, $cashSel, $cashAll, $here) {
     echo '<div class="ov-grid">' . $t . '</div>';
 });
 
+$mark('Trends and charts', false);
 $safe('The charts', function () use ($only, $nM, $here, $showCash) {
     $c = DashOverview::charts($only, $nM);
     $ml = $c['months'];
     $card = fn(string $title, string $sub, string $body) => '<div class="card ch-card"><div class="card-h"><div><h2>' . e($title) . '</h2><small class="muted">' . e($sub) . '</small></div></div>' . $body . '</div>';
     $pills = '<div class="seg">'; foreach ([6, 12, 24] as $m) $pills .= '<a class="' . ($m === $nM ? 'on' : '') . '" href="' . e($here(['months' => $m === 12 ? '' : $m])) . '">' . $m . ' months</a>'; $pills .= '</div>';
-    echo '<div class="ch-head"><h2>Trends</h2>' . $pills . '</div><div class="ch-grid">';
+    echo '<div class="ch-head"><h2>Trends</h2>' . $pills . '</div><div class="muted swipe-hint">Swipe sideways for more charts &rarr;</div><div class="ch-grid">';
     echo $card('Monthly loan disbursements', 'Principal released each month', Charts::bars($ml, [['name' => 'Disbursed', 'values' => $c['disbursed'], 'color' => 'var(--brand)']], ['label' => 'Monthly loan disbursements', 'fmt' => fn($v) => ugx($v)]));
     if (isset($c['repaid'])) echo $card('Monthly repayment trend', 'Repayments collected each month', Charts::line($ml, [['name' => 'Collected', 'values' => $c['repaid'], 'color' => '#2d7ff0']], ['label' => 'Monthly repayments', 'fmt' => fn($v) => ugx($v)]));
     echo $card('Loan portfolio growth', 'Principal still owed at each month end', Charts::line($ml, [['name' => 'Outstanding principal', 'values' => $c['portfolio'], 'color' => '#8bd03a']], ['label' => 'Loan portfolio growth', 'fmt' => fn($v) => ugx($v)]));
@@ -165,6 +175,7 @@ $safe('The charts', function () use ($only, $nM, $here, $showCash) {
     echo '</div>';
 });
 
+$mark('Loans to follow up', true);
 $safe('The loan lists', function () use ($only) {
     if (!can_any('loan.view|portfolio.view')) return;
     $ll = Dashboard::loanLists($only);
@@ -177,6 +188,7 @@ $safe('The loan lists', function () use ($only) {
     echo '</div>';
 });
 
+$mark('Your desk', true);
 $safe('The role summary', function () use ($only) {
     foreach (Dashboard::focus($only) as $b) {
         echo '<div class="card focus"><div class="card-h"><h2>' . e($b['title']) . '</h2>' . (!empty($b['link']) ? '<a class="more" href="' . e($b['link'][0]) . '">' . e($b['link'][1]) . ' ›</a>' : '') . '</div><div class="kpis">';
@@ -188,6 +200,7 @@ $safe('The role summary', function () use ($only) {
 });
 
 // quick actions + recent activity
+$mark('Quick actions and recent activity', false);
 $safe('Quick actions and recent activity', function () use ($only, $asOf) {
     echo '<div class="dash-grid2"><div class="card"><div class="card-h"><h2>Quick actions</h2></div>' . quick_actions([['clients', ['a' => 'new'], 'Register client', 'user-plus', 'client.manage'], ['loans', ['a' => 'new'], 'New loan application', 'clipboard', 'loan.create'], ['payments', [], 'Record collection', 'card', 'payment.record'],
         ['loans', ['status' => 'Submitted'], 'Review applications', 'search', 'loan.view'], ['approvals', [], 'Loan approval', 'check', 'loan.approve'], ['disbursements', [], 'Disburse loan', 'dollar', 'loan.disburse|loan.disburse.authorize'], ['till', [], 'Cashier & till', 'clock', 'till.use'],
@@ -209,6 +222,7 @@ $safe('Quick actions and recent activity', function () use ($only, $asOf) {
 });
 
 echo '<div class="detail-t">Detailed analysis</div><p class="muted" style="margin:.1rem 0 .6rem">Scope: ' . e($scope) . ' · as at ' . e(fmt_date($asOf)) . ' (business date). Accrued amounts are shown separately from cash actually received. Cumulative disbursements and current outstanding principal are different measures.</p>';
+$mark('Analysis', false);
 $safe('Repayment performance', function () use ($only) {
     if (!can('portfolio.view')) return;
     $rp = Dashboard::repayment($only);
@@ -220,6 +234,7 @@ $safe('Repayment performance', function () use ($only) {
     data_table(['name' => Dashboard::arrearsGrouping($only), 'loans' => ['Overdue loans', 'num'], 'principal' => ['Principal', 'money'], 'total' => ['Total owed', 'money']], $ar, ['class' => 'nofilter', 'empty' => 'No overdue loans.']);
     echo '</div></div>';
 });
+$mark('Filters and detailed figures', false);
 $officers = users_with_perm('loan.create|loan.assess|loan.view');
 $cashiers = users_with_perm('till.use|payment.record');
 $sts = ['Draft', 'Submitted', 'Under Review', 'Approved', 'Active', 'Overdue', 'Closed', 'Rejected'];
@@ -231,13 +246,6 @@ $filters += ['status' => ['label' => 'Loan status', 'type' => 'select', 'options
 if ($showCash) $filters += ['method' => ['label' => 'Payment method', 'type' => 'select', 'options' => array_combine(Payments::METHODS, Payments::METHODS)]];
 filter_bar($filters, $f + ['branch' => $chosen ?: ''], 'dashboard');
 
-if (can('backup.request') || can('backup.manage')) {
-    $lastBk = Backup::lastSuccess();
-    if (!$lastBk || strtotime($lastBk['at']) < time() - 3 * 86400) echo '<div class="notice bad">No verified backup in the last 3 days. Ask the System Administrator to back up now.</div>';
-}
-if (can('limits.manage') && Approvals::unconfigured()) echo '<div class="notice">Approval limits are not configured for: ' . e(implode(', ', Approvals::unconfigured())) . '. Until configured, nothing is auto-escalated to the COO. <a href="' . e(url('settings', ['tab' => 'limits'])) . '">Configure →</a></div>';
-$pendingInbox = can_any('loan.approve|payment.reverse|expense.approve|till.reconcile|eod.approve') ? count(Approvals::inbox()) : 0;
-if ($pendingInbox) echo '<div class="notice info">You have <b>' . $pendingInbox . '</b> item(s) waiting for your decision. <a href="' . e(url('inbox')) . '">Open My Approvals →</a></div>';
 ?>
 <div class="section-t">Clients</div>
 <div class="kpis">
