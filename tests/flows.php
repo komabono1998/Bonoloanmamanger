@@ -573,6 +573,30 @@ step('nor Approval rights', $lo9->code === 403, 'status ' . $lo9->code);
 $admin->get($admin->url('approvalrights'));
 $admin->submitByField('approval_levels', ['approval_levels' => '2', 'name_Branch_Manager' => '', 'name_Operations_Manager' => '', 'name_COO' => '']);
 
+// ================================================================= a new organisation: its name on the landing page, sign-in without any code
+echo "\n== New organisation: remembered on the device, no code to type\n";
+$orgName = 'Green Valley ' . strtoupper(substr(md5($sfx), 0, 4));
+$h1 = fn(Web $w) => trim(preg_replace('/\s+/', ' ', strip_tags(preg_match('~<h1[^>]*>(.*?)</h1>~s', $w->body, $mm) ? $mm[1] : '')));
+$nw = new Web($base); $nw->get($nw->url('register'));
+$nw->submitByField('agree', ['name' => $orgName, 'full_name' => 'Grace Owner', 'username' => 'graceowner', 'email' => 'grace@greenvalley.test', 'password' => 'Kx9#mTq2vLw!', 'password2' => 'Kx9#mTq2vLw!', 'agree' => '1', 'branch_name' => 'Head Office', 'branch_code' => 'HQ']);
+step('an organisation can be created from the sign-in page', str_contains($nw->body, 'org-code'), info($nw));
+$nw->get($nw->url('login'));
+step('the creating device shows the organisation name under the Bono logo', $h1($nw) === $orgName, $h1($nw));
+step('and asks for no organisation code', preg_match('~<div id="org-field" hidden>~', $nw->body) === 1 && preg_match('~id="lf-org"[^>]*disabled~', $nw->body) === 1);
+$nw->submitByField('password', ['username' => 'graceowner', 'password' => 'Kx9#mTq2vLw!']);
+preg_match('~<title>([^<]*)~', $nw->body, $tt);
+step('a user signs in with only a username and password', str_contains($tt[1] ?? '', $orgName), ($tt[1] ?? '') . ' ' . $nw->flashText());
+$dev = new Web($base); $dev->get($dev->url('login'));
+step('a device that has never seen it names no organisation', $h1($dev) === 'Sign in', $h1($dev));
+$dev->submitByField('password', ['org' => $orgName, 'username' => 'graceowner', 'password' => 'Kx9#mTq2vLw!']);
+preg_match('~<title>([^<]*)~', $dev->body, $t2);
+step('typing the organisation name (no code) signs in', str_contains($t2[1] ?? '', $orgName), ($t2[1] ?? '') . ' ' . $dev->flashText());
+$dev->get($dev->url('logout')); $dev->get($dev->url('login'));
+step('and that device then remembers the organisation', $h1($dev) === $orgName, $h1($dev));
+$em = new Web($base); $em->get($em->url('login')); $em->submitByField('password', ['username' => 'grace@greenvalley.test', 'password' => 'Kx9#mTq2vLw!']);
+preg_match('~<title>([^<]*)~', $em->body, $t3);
+step('email and password alone find the organisation', str_contains($t3[1] ?? '', $orgName), $t3[1] ?? '');
+
 echo "\n== Summary\n";
 echo "Passed: $pass   Failed: $fail\n";
 if ($failures) echo "Failures:\n - " . implode("\n - ", $failures) . "\n";

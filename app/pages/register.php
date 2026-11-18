@@ -14,6 +14,7 @@ if ($enabled) post_action(function () {
     if ($email !== '' && mail_configured()) {   // a copy of the code in their inbox, in case the screen is closed
         try { send_mail($email, 'Your organisation code for ' . clean(post('name')), mail_template('Your organisation is ready', '<p>Your sign-in code is <b style="font-size:1.3em">' . e((string)Tenancy::find($slug)['org_code']) . '</b>.</p><p>Staff type this code on the sign-in page, then their own username and password.</p>', 'Sign in', app_url('login', ['org' => (string)Tenancy::find($slug)['org_code']]))); } catch (Throwable $e) { error_log('Org code mail: ' . $e->getMessage()); }
     }
+    remember_organisation($slug);   // this device now opens straight to the new organisation's sign-in page
     return [null, url('register', ['created' => $slug])];
 });
 $created = $enabled ? Tenancy::find(strtolower(trim((string)get('created')))) : null;

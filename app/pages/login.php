@@ -48,7 +48,7 @@ if (is_post()) {
 <?php
 // A cloud service serves many organisations: the sign-in page names none of them until one is chosen (a code typed, or remembered on this device).
 $multi = !$fresh && (Tenancy::enabled() || (bool)Tenancy::all());
-$neutral = $multi && !tenant() && trim((string)get('org')) === '';
+$neutral = $multi && !organisation_remembered() && trim((string)get('org')) === '';
 ?>
 <div class="card login-card">
   <?= animated_logo() ?>
@@ -65,21 +65,21 @@ $neutral = $multi && !tenant() && trim((string)get('org')) === '';
     <?php if (get('cancel')) { unset($_SESSION['mfa_uid']); redirect(url('login')); } ?>
   <?php else: ?>
     <?php form_open(null, ['attrs' => 'class="login-form"']) ?>
-      <?php $orgShown = !$fresh && ($neutral || Tenancy::all() || tenant() || get('org') !== null && get('org') !== ''); ?>
+      <?php $orgShown = !$fresh && $neutral;   // once the device knows its organisation, nobody types a code ?>
       <?php if (!$fresh): ?>
         <div id="org-field"<?= $orgShown ? '' : ' hidden' ?>>
-          <label for="lf-org">Organisation code :</label>
-          <input id="lf-org" type="text" name="org" value="<?= e(tenant() ? org_code() : (string)get('org')) ?>" placeholder="<?= $neutral ? 'e.g. ABC-7KQ3' : 'e.g. ' . e(Tenancy::primaryCode() ?: 'ABC-7KQ3') . '  (or leave blank for ' . e(business_name_primary()) . ')' ?>" autocapitalize="none" spellcheck="false" autocomplete="organization"<?= $orgShown ? '' : ' disabled' ?>>
-          <small class="muted">The code your organisation gave you, like <b>ABC-7KQ3</b>. Find it in the menu under Organisation code after signing in.</small>
+          <label for="lf-org">Organisation name or code :</label>
+          <input id="lf-org" type="text" name="org" value="<?= e(tenant() ? org_code() : (string)get('org')) ?>" placeholder="<?= $neutral ? 'Your organisation name, or its code' : 'e.g. ' . e(Tenancy::primaryCode() ?: 'ABC-7KQ3') . '  (or leave blank for ' . e(business_name_primary()) . ')' ?>" autocapitalize="none" spellcheck="false" autocomplete="organization"<?= $orgShown ? '' : ' disabled' ?>>
+          <small class="muted">Type your organisation name, or the code it gave you (like <b>ABC-7KQ3</b>). Or just use your email address and password below. This device will remember your organisation.</small>
         </div>
-        <?php if (Tenancy::listVisible() && count($dir = Tenancy::directory()) > 1): ?>
+        <?php if ($neutral && Tenancy::listVisible() && count($dir = Tenancy::directory()) > 1): ?>
           <div class="org-switch"><button type="button" class="linkbtn" data-org-list><?= icon('layers', 14) ?> Show organisation codes</button></div>
           <div id="org-list" class="org-list" hidden>
             <?php foreach ($dir as [$on, $oc]): ?><button type="button" data-org-pick="<?= e($oc) ?>"><b><?= e($on) ?></b><code><?= $oc === '' ? 'leave blank' : e($oc) ?></code></button><?php endforeach; ?>
           </div>
         <?php endif; ?>
-        <div class="org-switch"><a href="<?= e(url('findorg')) ?>"><?= icon('mail', 14) ?> Forgot your organisation code? Email it to me</a></div>
-        <?php if (!$orgShown && !$neutral): ?><div class="org-switch"><span class="muted">Not with <?= e(business_name()) ?>?</span> <button type="button" class="linkbtn" data-org-toggle><?= icon('building', 14) ?> Sign in to a different organisation</button></div><?php endif; ?>
+        <?php if ($neutral): ?><div class="org-switch"><a href="<?= e(url('findorg')) ?>"><?= icon('mail', 14) ?> Forgot your organisation code? Email it to me</a></div><?php endif; ?>
+        <?php if (!$orgShown && !$neutral && $multi): ?><div class="org-switch"><span class="muted">Not with <?= e(business_name()) ?>?</span> <button type="button" class="linkbtn" data-org-toggle><?= icon('building', 14) ?> Sign in to a different organisation</button></div><?php endif; ?>
       <?php endif; ?>
       <label for="lf-user">Username :</label>
       <input id="lf-user" type="text" name="username" placeholder="Username, email or Staff ID" required autofocus autocomplete="username" value="<?= e((string)old('username', '')) ?>">

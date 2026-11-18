@@ -26,7 +26,8 @@ function in_primary(callable $fn)
 {
     $keep = $GLOBALS['__tenant'] ?? null;
     $GLOBALS['__tenant'] = null;
-    try { return $fn(); } finally { $GLOBALS['__tenant'] = $keep; }
+    $GLOBALS['__settings_dirty'] = true;   // settings are per organisation: reload them when the organisation changes, and again when it changes back
+    try { return $fn(); } finally { $GLOBALS['__tenant'] = $keep; $GLOBALS['__settings_dirty'] = true; }
 }
 
 function tenant_valid_slug(string $s): bool { return preg_match('/^[a-z0-9][a-z0-9-]{2,23}$/', $s) === 1; }
@@ -315,19 +316,33 @@ function tenant_boot(): void
     $explicit = isset($_POST['org']) || isset($_GET['org']);
     $slug = $explicit ? $given : strtolower((string)($_COOKIE['bono_org'] ?? ''));
     if ($slug === '' || $slug === 'default') {
-        if ($explicit && isset($_COOKIE['bono_org'])) setcookie('bono_org', '', ['expires' => time() - 3600, 'path' => '/']);
+        if ($explicit) remember_organisation('default');   // the main organisation is remembered on this device too
         return;
     }
     $t = Tenancy::resolve($slug);
     if (!$t) {
         // the main organisation may also be named by its own name or code
-        try { if ($explicit && Tenancy::isMainInput($slug)) { if (isset($_COOKIE['bono_org'])) setcookie('bono_org', '', ['expires' => time() - 3600, 'path' => '/']); return; } } catch (Throwable $e) {}
+        try { if ($explicit && Tenancy::isMainInput($slug)) { remember_organisation('default'); return; } } catch (Throwable $e) {}
         $GLOBALS['__tenant_unknown'] = $slug;
         return;
     }
     $slug = $t['slug'];
     tenant_use($t);
-    if ($explicit) setcookie('bono_org', $slug, ['expires' => time() + 86400 * 365, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => request_is_https()]);
+    if ($explicit) remember_organisation($slug);
+}
+
+/** Remember the organisation on this device (a year), so its sign-in page names it and nobody has to type a code again. 'default' = the main organisation. */
+function remember_organisation(string $slug): void
+{
+    if (PHP_SAPI === 'cli' || headers_sent()) return;
+    setcookie('bono_org', $slug, ['expires' => time() + 86400 * 365, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => request_is_https()]);
+    $_COOKIE['bono_org'] = $slug;
+}
+
+/** Has this device been told which organisation it belongs to? (Remembered from a sign-in, a sign-up or a link.) */
+function organisation_remembered(): bool
+{
+    return tenant() !== null || strtolower((string)($_COOKIE['bono_org'] ?? '')) === 'default';
 }
 
 /** Name of the main organisation, whichever organisation this request is bound to. */
