@@ -86,7 +86,7 @@ foreach ($list as &$r) { $r['stage'] = Loans::stage($r); if (isset($pipe[$r['sta
 unset($r);
 if ($stg !== '') $list = array_values(array_filter($list, fn($r) => $r['stage'] === $stg));
 page_head('Loan applications', can('loan.create') ? btn('New application', url('loans', ['a' => 'new']), 'primary') : '', 'Track each request from draft to approval, disbursement and closure.');
-$offs = []; foreach (rows("SELECT id, full_name FROM users WHERE role IN ('Loan Officer','Branch Manager','COO','System Administrator') ORDER BY full_name") as $u) $offs[$u['id']] = $u['full_name'];
+$offs = users_with_perm('loan.create|loan.assess|loan.view');
 $sts = ['Draft', 'Submitted', 'Under Review', 'Returned for Correction', 'Approved', 'Rejected', 'Cancelled', 'Active', 'Overdue', 'Closed'];
 echo '<div class="pipe">'; foreach ($pipe as $pk => $pn) echo '<a class="pipe-s' . ($stg === $pk ? ' on' : '') . '" href="' . e(url('loans', array_filter(['stage' => $stg === $pk ? '' : $pk, 'q' => $q, 'officer' => $of ?: '', 'branch' => get('branch')]))) . '"><b>' . $pn . '</b><span>' . e($pk) . '</span></a>'; echo '</div>';
 filter_bar((count(accessible_branch_ids()) > 1 ? ['branch' => ['label' => 'Branch', 'type' => 'select', 'all' => 'All my branches', 'options' => branch_options()]] : []) + ['q' => ['label' => 'Search', 'placeholder' => 'Loan no, client name, ID or phone'], 'status' => ['label' => 'Status', 'type' => 'select', 'options' => array_combine($sts, $sts)],

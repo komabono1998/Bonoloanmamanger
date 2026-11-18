@@ -6,7 +6,7 @@ $a = get('a');
 if ($a === 'save') post_action(function () {
     require_perm('settings.manage');
     $assign = [];
-    foreach (Process::ROLES as $role) foreach (array_keys(Process::STEPS) as $step) if (!empty($_POST['m'][$role][$step])) $assign[$role][] = $step;
+    foreach (Process::roles() as $role) foreach (array_keys(Process::STEPS) as $step) if (!empty($_POST['m'][$role][$step])) $assign[$role][] = $step;
     Process::apply($assign);
     set_setting('process_profile', 'custom', uid());
     $gaps = Process::uncovered();
@@ -34,11 +34,11 @@ echo '</div><p class="muted">' . ($cur === 'custom' ? 'The matrix below has been
 echo '<div class="card"><h2>Who does what</h2>';
 form_open(url('process', ['a' => 'save']));
 echo '<div style="grid-column:1/-1;overflow-x:auto"><table class="tbl"><thead><tr><th>Step of the loan process</th>';
-foreach (Process::ROLES as $r) echo '<th class="r">' . e($r) . '</th>';
+foreach (Process::roles() as $r) echo '<th class="r">' . e($r) . '</th>';
 echo '</tr></thead><tbody>';
 foreach (Process::STEPS as $k => [$label, $about, $perms]) {
     echo '<tr><td><b>' . e($label) . '</b><br><small class="muted">' . e($about) . '</small></td>';
-    foreach (Process::ROLES as $r) echo '<td class="r"><input type="checkbox" name="m[' . e($r) . '][' . e($k) . ']" value="1"' . (!empty($m[$r][$k]) ? ' checked' : '') . ' aria-label="' . e($r . ': ' . $label) . '"></td>';
+    foreach (Process::roles() as $r) echo '<td class="r"><input type="checkbox" name="m[' . e($r) . '][' . e($k) . ']" value="1"' . (!empty($m[$r][$k]) ? ' checked' : '') . ' aria-label="' . e($r . ': ' . $label) . '"></td>';
     echo '</tr>';
 }
 echo '</tbody></table></div><p class="muted" style="grid-column:1/-1">The System Administrator keeps every right and is not shown here. Individual users can still be adjusted under Users &amp; access.</p>';

@@ -10,7 +10,7 @@ if (is_installed() && user()) {
         $notifN = Notify::unread();
     } catch (Throwable $e) {}
 }
-$pageTitle = ($title ? $title . ' · ' : '') . (is_installed() ? business_name() : 'Bono Loan Management System');
+$pageTitle = ($title ? $title . ' · ' : '') . (is_installed() && (user() || tenant() || !(Tenancy::enabled() || Tenancy::all()) || $page !== 'login') ? business_name() : 'Bono');
 $curBranch = (is_installed() && user()) ? branch_id() : 0;
 $business = can_any('client.view|loan.view|payment.view|eod.view|till.use');
 $locked = is_installed() && user() && password_change_locked();   // only when the grace period is over, the password expired or the policy is "lock"

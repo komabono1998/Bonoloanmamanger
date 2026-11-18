@@ -323,7 +323,7 @@ function route_icon(string $key): string
 {
     return ['dashboard' => 'home', 'inbox' => 'inbox', 'compliance' => 'trend', 'search' => 'search', 'clients' => 'users', 'guarantors' => 'user', 'loans' => 'clipboard', 'assessment' => 'search', 'approvals' => 'check',
         'disbursements' => 'dollar', 'securities' => 'shield', 'schedules' => 'calendar', 'payments' => 'card', 'receipts' => 'file', 'portfolio' => 'briefcase', 'arrears' => 'alert', 'till' => 'clock',
-        'organisations' => 'building', 'cashbook' => 'layers', 'ledger' => 'clipboard', 'eod' => 'calendar', 'eodsys' => 'calendar', 'reports' => 'bar', 'reportaccess' => 'key', 'locations' => 'building', 'products' => 'clipboard', 'sms' => 'inbox', 'bankrecon' => 'layers', 'channels' => 'card', 'process' => 'users', 'importexport' => 'download', 'audit' => 'eye', 'users' => 'users', 'branches' => 'building', 'settings' => 'settings',
+        'start' => 'clipboard', 'roles' => 'shield', 'approvalrights' => 'check', 'organisations' => 'building', 'cashbook' => 'layers', 'ledger' => 'clipboard', 'eod' => 'calendar', 'eodsys' => 'calendar', 'reports' => 'bar', 'reportaccess' => 'key', 'locations' => 'building', 'products' => 'clipboard', 'sms' => 'inbox', 'bankrecon' => 'layers', 'channels' => 'card', 'process' => 'users', 'importexport' => 'download', 'audit' => 'eye', 'users' => 'users', 'branches' => 'building', 'settings' => 'settings',
         'backup' => 'database', 'security' => 'lock', 'system' => 'activity', 'account' => 'user', 'mfa' => 'key'][$key] ?? 'file';
 }
 
@@ -382,4 +382,17 @@ function photo_field(string $name = 'photo', string $label = 'Photograph', array
         . '<small class="muted photo-msg">JPG, PNG or WEBP, up to 5 MB. Use <b>Take photo</b> to capture with the camera.</small>'
         . '<div class="cam" hidden><video playsinline muted></video><div class="photo-btns"><button type="button" class="btn primary sm" data-photo-snap>Capture</button><button type="button" class="btn sm" data-photo-cancel>Cancel</button></div></div>'
         . '</div></div></div>';
+}
+
+function perm_grid(array $checked, array $roleDefault = [], bool $disabled = false): void
+{
+    foreach (permission_catalogue() as $group => $perms) {
+        echo '<h3>' . e($group) . '</h3><div class="perm-grid">';
+        foreach ($perms as $k => $label) {
+            $isOv = $roleDefault && (in_array($k, $checked, true) !== in_array($k, $roleDefault, true));
+            $tech = in_array($k, technical_permissions(), true) ? ' <span class="badge b-info">technical</span>' : (in_array($k, financial_authority_permissions(), true) ? ' <span class="badge b-warn">financial</span>' : '');
+            echo '<label><input type="checkbox" name="perm[' . e($k) . ']" value="1"' . (in_array($k, $checked, true) ? ' checked' : '') . ($disabled ? ' disabled' : '') . '> ' . e($label) . $tech . ($isOv ? ' <span class="badge b-warn">override</span>' : '') . '</label>';
+        }
+        echo '</div>';
+    }
 }

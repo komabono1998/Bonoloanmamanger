@@ -36,9 +36,9 @@ Everything below was run against the final code on SQLite (the engine used on an
 
 | Area | Result |
 |---|---|
-| PHP syntax | all 124 PHP files lint clean |
-| Unit and business-rule suite (`php tests/run.php`) | **965 checks pass, 0 fail**; includes a check that the whole run raises **no PHP warning or notice** |
-| End-to-end flows over HTTP as real users (`tests/flows.php`) | **230 checks pass, 0 fail**; PHP error log empty afterwards |
+| PHP syntax | all PHP files lint clean |
+| Unit and business-rule suite (`php tests/run.php`) | **990 checks pass, 0 fail**; includes a check that the whole run raises **no PHP warning or notice** |
+| End-to-end flows over HTTP as real users (`tests/flows.php`) | **244 checks pass, 0 fail**; PHP error log empty afterwards |
 | Link crawl as ten different roles (`tests/crawl.php`) | about 2,500 pages: no server error, no PHP error; three dead links found and fixed (see section 4) |
 | First installation over HTTP (`tests/firstrun.php`) | 9 of 9 pass |
 | Upgrade from an older database | a database at migration 25 upgrades cleanly to 35: `integrity_check` ok, no foreign-key violations, a second run applies nothing |
@@ -47,6 +47,19 @@ Everything below was run against the final code on SQLite (the engine used on an
 | Web-server exposure (real Apache) | `env.php`, `app/`, `database/`, `storage/`, `tools/`, docs, deploy files, `.sqlite` and logs return 403/404; only `index.php` and static assets are served |
 | Security review | CSRF token on every POST; all SQL parameterised; output escaped; Content-Security-Policy with a per-request nonce; secure, HttpOnly, SameSite session cookie (`__Host-` and HSTS in production); uploads checked by extension **and** content, random names, served only through a signed-in route; passwords hashed; rate limits on sign-in, organisation lookup and organisation creation; no default passwords in shipped code |
 | Audit trail | append-only (database triggers) and chained with fingerprints; the integrity check detects an edited entry |
+
+### 3b. Flexible set-up for each organisation (verified)
+
+| Capability | How it was checked |
+|---|---|
+| Neutral sign-in page that names no organisation | HTTP: the page shows "Sign in" and asks for the organisation code; the tab title says "Bono" |
+| An organisation creates itself, gets a permanent code, and its administrator is taken to the Setup guide | HTTP onboarding run (register, code shown, sign in with the code) |
+| Add, edit and remove **custom roles**; copy from a standard role; plain-language permissions; technical rights can never be handed to a business role | unit tests and HTTP flow |
+| Roles of any name appear in the **loan process** table, in user pick-lists, in officer and cashier filters and in notices (all based on what a role may do, not its name) | unit tests |
+| **Two or three approval levels** with the organisation's own names; a level per role; amounts per level, everywhere and **per office**; amounts above a limit go to the next level; the top level is named in every message | unit tests (limits at three levels, office override, escalation message) and HTTP flow |
+| Who approves in each office, with a warning where nobody does | HTTP flow and screen check |
+| **Setup guide**: six stages, 15 steps that tick themselves, a dashboard reminder that can be hidden | unit and HTTP |
+| Upgrade of the live databases | the new migration (36) was applied to **copies** of both live databases: integrity ok, no foreign-key violations, roles keep their approval levels |
 
 ## 4. Problems found by this review, and fixed
 

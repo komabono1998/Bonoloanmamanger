@@ -17,7 +17,7 @@ if ($id) {
     post_action(function () use ($id, $dec) {
         if ($dec === 'approve') { Loans::approve($id, $_POST); return ['Loan approved. Offer terms are now locked and the repayment schedule has been created (download it from the loan page).', url('loan', ['id' => $id])]; }
         if ($dec === 'reject') { Loans::reject($id, clean(post('reason'))); return ['Application rejected.', url('approvals')]; }
-        if ($dec === 'escalate') { Loans::escalate($id, clean(post('reason'))); return ['Escalated to the COO.', url('approvals')]; }
+        if ($dec === 'escalate') { Loans::escalate($id, clean(post('reason'))); return ['Escalated to the ' . top_name() . '.', url('approvals')]; }
         if ($dec === 'return') { Loans::returnForCorrection($id, clean(post('reason')), post('stage')); return ['Returned to the loan officer for correction.', url('approvals')]; }
         throw new AppError('Choose an action.');
     });
@@ -112,8 +112,8 @@ if ($id) {
         if ($assess) echo '<p class="muted" style="margin-top:.6rem">Recommended amount: ' . ugx($assess['recommended_amount']) . '</p>';
         echo '</div></div>';
 
-        if (!$isAdjust && !$l['escalated_at'] && $haveAuth === 'Branch Manager') {
-            echo '<div class="card"><h2>Escalate to the COO</h2><p class="muted">Use when the amount is above your limit or you want a second opinion. The loan leaves your queue.</p>';
+        if (!$isAdjust && !$l['escalated_at'] && !Approvals::isTop($haveAuth)) {
+            echo '<div class="card"><h2>Escalate to the ' . e(top_name()) . '</h2><p class="muted">Use when the amount is above your limit or you want a second opinion. The loan leaves your queue.</p>';
             form_open(url('approvals', ['id' => $id]), ['attrs' => 'style="grid-template-columns:1fr auto;align-items:end"']);
             field('decision', '', ['type' => 'hidden', 'value' => 'escalate']);
             field('reason', 'Reason for escalation', ['required' => true]);
@@ -142,7 +142,7 @@ echo '<div class="card"><h2>Awaiting decision</h2>';
 $list = rows("SELECT l.id, l.loan_no, c.full_name, l.amount_requested, l.status, l.application_date, u.full_name AS officer,
               (SELECT recommendation || ' · ' || recommended_amount FROM credit_assessments a WHERE a.loan_id = l.id ORDER BY a.id DESC LIMIT 1) AS rec
               FROM loans l JOIN clients c ON c.id = l.client_id JOIN users u ON u.id = l.officer_id WHERE l.status IN ('Submitted','Under Review') AND " . branch_scope('l.branch_id') . ' ORDER BY l.id');
-if (Approvals::authority() !== 'COO') $list = array_values(array_filter($list, fn($r) => Approvals::required('loan', (int)$r['amount_requested'], (int)val('SELECT branch_id FROM loans WHERE id = ?', [$r['id']])) === 'Branch Manager' && !val('SELECT escalated_at FROM loans WHERE id = ?', [$r['id']])));
+if (!Approvals::isTop(Approvals::authority())) $list = array_values(array_filter($list, fn($r) => Approvals::required('loan', (int)$r['amount_requested'], (int)val('SELECT branch_id FROM loans WHERE id = ?', [$r['id']])) === 'Branch Manager' && !val('SELECT escalated_at FROM loans WHERE id = ?', [$r['id']])));
 data_table(['loan_no' => 'Loan', 'full_name' => 'Client', 'application_date' => ['Applied', 'date'], 'amount_requested' => ['Requested', 'money'], 'officer' => 'Officer', 'rec' => 'Assessment', 'status' => ['Status', 'badge']],
     $list, ['link' => fn($r) => url('approvals', ['id' => $r['id']]), 'empty' => 'Nothing is waiting for approval.', 'class' => 'nofilter']);
 echo '</div><div class="card"><h2>Approved — awaiting acceptance / disbursement</h2>';

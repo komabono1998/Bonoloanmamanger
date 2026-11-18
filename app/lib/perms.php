@@ -92,12 +92,31 @@ function principal_roles(): array
 }
 
 /** The System Administrator is the super administrator: every permission in the system, including any added later. Keeps the role's stored rights in step with the code. */
+/** Roles that already carry approval authority through their permissions get the matching approval level (once; after that the level is the organisation's own choice). */
+function backfill_role_levels(): void
+{
+    q("UPDATE roles SET approval_level = 1 WHERE approval_level IS NULL AND role IN (SELECT role FROM role_permissions WHERE permission = 'authority.branch')");
+    q("UPDATE roles SET approval_level = 3 WHERE approval_level IS NULL AND role IN (SELECT role FROM role_permissions WHERE permission = 'authority.institution')");
+}
+
+/** What the organisation calls its top approval level (the COO by default) and its first level (the Branch Manager by default). */
+function top_name(): string { return Approvals::name(Approvals::top()); }
+function first_level_name(): string { return Approvals::name(Approvals::levels()[0]); }
+
 function sync_admin_role(): void
 {
     if (!(int)val("SELECT COUNT(*) FROM roles WHERE role = 'System Administrator'")) return;   // a brand-new system: the roles are created with the reference data
     $have = (int)val("SELECT COUNT(*) FROM role_permissions WHERE role = 'System Administrator'");
     if ($have === count(all_permissions())) return;
     foreach (all_permissions() as $p) q("INSERT INTO role_permissions(role, permission) VALUES ('System Administrator', ?) ON CONFLICT (role, permission) DO NOTHING", [$p]);
+}
+
+/** Active users who hold any of the permissions ('a|b'): for pick-lists (loan officers, cashiers), so a role of any name works. [id => full name]. */
+function users_with_perm(string $perms): array
+{
+    $out = [];
+    foreach (rows("SELECT id, full_name FROM users WHERE status = 'active' ORDER BY full_name") as $u) if (array_intersect(explode('|', $perms), user_permissions((int)$u['id']))) $out[$u['id']] = $u['full_name'];
+    return $out;
 }
 
 function default_role_permissions(): array

@@ -126,7 +126,8 @@ final class Loans
             self::setStatus($id, 'Submitted', 'Submitted for review');
             audit('Loan application submitted', 'Loans', 'loan', $id, $l['status'], 'Submitted');
         });
-        Notify::staff('loan.approve', (int)$l['branch_id'], 'approval', 'Loan waiting for approval', ($l['loan_no'] ?? 'A loan') . ' for UGX ' . number_format((int)$l['amount_requested']) . ' was submitted for approval.', ['approvals', ['id' => $id]], 'loan', $id, 'loan-submit:' . $id . ':' . now());
+        foreach (Approvals::approvers((int)$l['branch_id'], Approvals::required('loan', (int)$l['amount_requested'], (int)$l['branch_id'])) as $__ap) if ((int)$__ap['id'] !== (int)uid() && in_array('loan.approve', user_permissions((int)$__ap['id']), true))
+            Notify::toUser((int)$__ap['id'], (int)$l['branch_id'], 'approval', 'Loan waiting for approval', ($l['loan_no'] ?? 'A loan') . ' for UGX ' . number_format((int)$l['amount_requested']) . ' was submitted for approval.', ['approvals', ['id' => $id]], 'loan', $id, 'loan-submit:' . $id . ':' . now());
     }
 
     public static function cancel(int $id, string $reason): void

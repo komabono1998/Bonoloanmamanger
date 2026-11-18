@@ -104,6 +104,11 @@ $cashAll = array_keys(DashOverview::CASH_TYPES);
 $cashSel = array_values(array_intersect(array_filter(explode(',', (string)get('cash'))), $cashAll)) ?: $cashAll;
 $showCash = can('payment.view');
 
+if (can('settings.manage') && setting('setup_hide_banner') !== '1') {
+    [$__d, $__t] = System::setupProgress();
+    if ($__d < $__t) echo '<div class="notice info setup-banner"><span><b>Finish setting up your organisation</b>: ' . $__d . ' of ' . $__t . ' steps done.</span> ' . btn('Open the setup guide', url('start'), 'primary')
+        . '<form method="post" action="' . e(url('start', ['a' => 'dismiss'])) . '" style="display:inline">' . csrf_field() . '<input type="hidden" name="back" value="dashboard"><button class="btn sm">Hide</button></form></div>';
+}
 $safe('The indicators', function () use ($only, $cashSel, $cashAll, $here) {
     $k = DashOverview::kpis($only, $cashSel);
     $tile = fn(string $ic, string $label, string $value, string $sub, string $tone = '', ?string $href = null) => '<' . ($href ? 'a href="' . e($href) . '"' : 'div') . ' class="ov-tile ' . $tone . '"><span class="ov-ic">' . icon($ic, 20) . '</span><div><small>' . e($label) . '</small><b>' . $value . '</b><span class="ov-sub">' . $sub . '</span></div></' . ($href ? 'a' : 'div') . '>';
@@ -215,8 +220,8 @@ $safe('Repayment performance', function () use ($only) {
     data_table(['name' => Dashboard::arrearsGrouping($only), 'loans' => ['Overdue loans', 'num'], 'principal' => ['Principal', 'money'], 'total' => ['Total owed', 'money']], $ar, ['class' => 'nofilter', 'empty' => 'No overdue loans.']);
     echo '</div></div>';
 });
-$officers = []; foreach (rows("SELECT id, full_name FROM users WHERE role IN ('Loan Officer','Branch Manager','COO','System Administrator') ORDER BY full_name") as $u) $officers[$u['id']] = $u['full_name'];
-$cashiers = []; foreach (rows("SELECT id, full_name FROM users WHERE role IN ('Cashier','Finance Officer','Branch Manager','System Administrator') ORDER BY full_name") as $u) $cashiers[$u['id']] = $u['full_name'];
+$officers = users_with_perm('loan.create|loan.assess|loan.view');
+$cashiers = users_with_perm('till.use|payment.record');
 $sts = ['Draft', 'Submitted', 'Under Review', 'Approved', 'Active', 'Overdue', 'Closed', 'Rejected'];
 $filters = ['from' => ['label' => 'From', 'type' => 'date'], 'to' => ['label' => 'To', 'type' => 'date']];
 if (count(accessible_branch_ids()) > 1) $filters['branch'] = ['label' => 'Branch', 'type' => 'select', 'all' => 'All my branches', 'options' => branch_options()];

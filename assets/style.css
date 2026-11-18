@@ -722,3 +722,17 @@ a.ov-tile:hover { text-decoration: none; transform: translateY(-1px); box-shadow
 @keyframes la-wipe { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes la-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes la-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* roles */
+.role-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .9rem; margin-bottom: 1rem; }
+.role-card { display: flex; flex-direction: column; gap: .5rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; color: var(--ink); box-shadow: var(--shadow); }
+.role-card:hover { text-decoration: none; border-color: var(--brand); transform: translateY(-1px); }
+.rc-h { display: flex; justify-content: space-between; align-items: center; gap: .5rem; } .rc-h b { font-size: 1rem; }
+.role-card p { margin: 0; color: var(--muted); font-size: .86rem; flex: 1; }
+.rc-f { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: .8rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: .5rem; }
+.rc-lv { padding: .1rem .55rem; border-radius: 999px; border: 1px solid var(--line); } .rc-lv.on { color: var(--brand); border-color: var(--brand); font-weight: 600; }
+
+/* setup guide */
+.prog { height: 10px; background: var(--line); border-radius: 6px; overflow: hidden; margin: .4rem 0 .6rem; } .prog i { display: block; height: 100%; background: var(--brand); border-radius: 6px; transition: width .4s; }
+.steps.wide { grid-template-columns: 1fr; } .step-t { flex: 1; min-width: 0; } .step-go { display: flex; gap: .35rem; flex-wrap: wrap; align-items: center; flex: none; }
+.setup-banner { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; } .setup-banner span { flex: 1; min-width: 200px; }

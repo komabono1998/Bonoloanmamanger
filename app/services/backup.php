@@ -272,7 +272,7 @@ final class Backup
         must($reason !== '', 'State why the database must be restored.');
         $branch = (int)val('SELECT MIN(id) FROM branches');
         $id = insert('approval_requests', ['branch_id' => $branch, 'type' => 'restore', 'ref_type' => 'backup', 'ref_id' => 0, 'amount' => 0, 'reason' => $file . ' — ' . $reason,
-            'required_authority' => 'COO', 'requested_by' => uid(), 'requested_at' => now()]);
+            'required_authority' => Approvals::top(), 'requested_by' => uid(), 'requested_at' => now()]);
         audit('Restore requested', 'Backup', 'backup', $file, null, 'requested', $reason, 'REQ-' . $id, null, null, $branch);
         return $id;
     }

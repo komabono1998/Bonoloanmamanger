@@ -334,7 +334,7 @@ foreach (['numbering', 'penalty', 'payments', 'eod', 'security', 'email'] as $tb
     step("save settings tab: $tb", flashOk($admin, 'Settings saved'), info($admin));
 }
 $admin->get($admin->url('settings', ['tab' => 'limits']));
-$admin->submit('a=limits', ['limit[loan][0]' => '5,000,000', 'limit[expense][0]' => '500,000']);
+$admin->submit('a=limits', ['limit[loan][1][0]' => '5,000,000', 'limit[expense][1][0]' => '500,000']);
 step('set approval limits', flashOk($admin, 'limits saved'), info($admin));
 $admin->get($admin->url('settings', ['tab' => 'calendar']));
 $admin->submit('a=holiday', ['date' => date('Y-12-25'), 'note' => 'Christmas', 'branch_id' => '0']);
@@ -540,6 +540,38 @@ step('a link to an application that was already decided opens its loan file, not
 $lo3 = $W['flo' . $sfx];
 $lo3->get($lo3->url('loan', ['id' => $loanId]));
 step('a Loan Officer is not offered the disbursement voucher they cannot print', !str_contains($lo3->body, 'doc=voucher') && !str_contains($lo3->body, 'doc=disbreceipt'), $lo3->lastUrl);
+
+// ================================================================= an organisation sets itself up: roles, approval rights, guide
+echo "\n== Roles, approval rights and the setup guide\n";
+$pub = new Web($base); $pub->get($pub->url('login'));
+step('the sign-in page names no organisation (it serves many)', !str_contains($pub->body, 'Flow Test Finance') || str_contains($pub->body, 'name="org"'), 'organisation name shown');
+foreach (['roles', 'approvalrights', 'start'] as $pg) { $admin->get($admin->url($pg)); step("the administrator opens $pg", $admin->code === 200 && !preg_match('~(Fatal error|Warning:|Notice:)~', $admin->body), 'status ' . $admin->code); }
+$admin->get($admin->url('roles', ['a' => 'new']));
+$admin->submitByField('start_from', ['name' => 'Field Agent ' . substr($sfx, 1), 'description' => 'Visits clients in the villages', 'start_from' => 'Loan Officer', 'approval_level' => '']);
+step('a new role is added from the Loan Officer', flashOk($admin, 'was added'), info($admin));
+$admin->get($admin->url('roles', ['role' => 'Field Agent ' . substr($sfx, 1)]));
+step('its editor shows what the role may do, in plain words', str_contains($admin->body, 'What this role may do') && str_contains($admin->body, 'Remove this role'));
+$admin->submitByField('perms_posted', ['reason' => 'Agents read reports too', 'perm[report.view]' => '1', 'perm[client.view]' => '1', 'perm[loan.view]' => '1', 'approval_level' => '']);
+step('the role\'s permissions are saved', flashOk($admin, 'Saved'), info($admin));
+$admin->get($admin->url('process'));
+step('the new role appears in the loan process', str_contains($admin->body, 'Field Agent ' . substr($sfx, 1)));
+$admin->get($admin->url('approvalrights'));
+$admin->submitByField('approval_levels', ['approval_levels' => '3', 'name_Branch_Manager' => 'Branch Head', 'name_Operations_Manager' => 'Regional Manager', 'name_COO' => 'Head Office']);
+step('three approval levels with the organisation\'s own names', flashOk($admin, 'levels saved'), info($admin));
+$admin->get($admin->url('approvalrights'));
+$admin->submitWhere('a=limits', [], ['limit[loan][1][0]' => '2,000,000', 'limit[loan][2][0]' => '5,000,000']);
+step('approval limits are set for two levels', flashOk($admin, 'limits saved'), info($admin));
+$admin->get($admin->url('approvalrights'));
+step('the page shows the levels and who holds them', str_contains($admin->body, 'Regional Manager') && str_contains($admin->body, 'Who holds each level') && str_contains($admin->body, 'Who approves in each office'));
+$admin->get($admin->url('settings', ['tab' => 'limits']));
+step('the old limits tab leads to the new page', str_contains($admin->lastUrl, 'approvalrights'), $admin->lastUrl);
+$lo9 = $W['flo' . $sfx]; $lo9->get($lo9->url('roles'));
+step('a Loan Officer cannot open Roles & access', $lo9->code === 403, 'status ' . $lo9->code);
+$lo9->get($lo9->url('approvalrights'));
+step('nor Approval rights', $lo9->code === 403, 'status ' . $lo9->code);
+// put the approval levels back so nothing after this depends on them
+$admin->get($admin->url('approvalrights'));
+$admin->submitByField('approval_levels', ['approval_levels' => '2', 'name_Branch_Manager' => '', 'name_Operations_Manager' => '', 'name_COO' => '']);
 
 echo "\n== Summary\n";
 echo "Passed: $pass   Failed: $fail\n";

@@ -2320,6 +2320,62 @@ as_('fo', $A);
 $trId = CashBook::requestTransfer($mm, $safeA, 1000, 'Test transfer for the notice', 'TR-NOTICE');
 ok((int)val("SELECT COUNT(*) FROM notifications WHERE ref_type = 'cash_transfer_request' AND ref_id = ? AND branch_id = ?", [(string)$trId, $A]) >= 1, 'the transfer request notice is recorded against the sending branch');
 
+// ============================================================ flexible roles, approval levels and setup
+section('Flexibility: custom roles, three approval levels, office limits, setup guide');
+as_('admin', $A);
+set_setting('approval_levels', '3', 1);
+set_setting('approval_level_names', json_encode(['Branch Manager' => 'Branch Head', 'Operations Manager' => 'Regional Manager', 'COO' => 'Head Office']), 1);
+eq(Approvals::levels(), ['Branch Manager', 'Operations Manager', 'COO'], 'an organisation can run three approval levels');
+eq([Approvals::name('Branch Manager'), Approvals::name('COO')], ['Branch Head', 'Head Office'], 'and call the levels what it likes');
+
+throws(fn() => Roles::create('ab', '', null, null), '3 to 40', 'a role name needs 3 to 40 characters');
+throws(fn() => Roles::create('System Administrator', '', null, null), 'kept by the system', 'the administrator name is kept by the system');
+throws(fn() => Roles::create('loan officer', '', null, null), 'already exists', 'a role name is unique, whatever the capitals');
+$rn = Roles::create('Credit Committee', 'Reviews larger loans', 'Branch Manager', 2);
+$rrow = row('SELECT * FROM roles WHERE role = ?', [$rn]);
+ok($rrow && (int)$rrow['is_custom'] === 1 && (int)$rrow['approval_level'] === 2, 'a new role is created as the organisation\'s own, with an approval level');
+$cp = array_column(rows('SELECT permission FROM role_permissions WHERE role = ?', [$rn]), 'permission');
+ok(in_array('loan.approve', $cp, true) && !array_intersect($cp, technical_permissions()) && in_array('authority.branch', $cp, true) && !in_array('authority.institution', $cp, true), 'it starts from the chosen role (without technical rights) and carries middle-level authority');
+$ccId = mkuser('cc', 'Credit Committee', [$A]);
+eq(Approvals::authority($ccId), 'Operations Manager', 'a person in that role holds the middle level');
+ok(in_array($ccId, array_map('intval', array_keys(users_with_perm('loan.approve'))), true), 'pick-lists find people by what they may do, whatever their role is called');
+ok((bool)array_filter(Approvals::approvers($A, 'Operations Manager'), fn($u) => (int)$u['id'] === $ccId), 'the people who approve at a level in an office can be listed');
+
+Approvals::setLimit('loan', 0, 2000000);
+Approvals::setLevelLimit('loan', 0, 2, 5000000);
+eq([Approvals::required('loan', 1500000, $A), Approvals::required('loan', 3000000, $A), Approvals::required('loan', 6000000, $A)], ['Branch Manager', 'Operations Manager', 'COO'], 'an amount goes to the lowest level whose limit covers it');
+Approvals::setLimit('loan', $B, 1000000);
+eq(Approvals::required('loan', 1500000, $B), 'Operations Manager', 'an office can have its own, lower limit');
+eq(Approvals::required('loan', 1500000, $A), 'Branch Manager', 'while another office keeps the everywhere limit');
+as_('cc', $A);
+Approvals::assert('loan', 3000000, $A, 'loan');
+ok(true, 'the middle level may approve what its limit covers');
+throws(fn() => Approvals::assert('loan', 6000000, $A, 'loan'), 'Head Office', 'but not above its limit: it goes to the top level, named as the organisation calls it');
+as_('admin', $A);
+
+Process::apply(['Credit Committee' => ['verify', 'approve']] + array_fill_keys(array_diff(Process::roles(), ['Credit Committee']), []), false);
+ok(in_array('Credit Committee', Process::roles(), true) && !array_diff(['kyc.verify', 'loan.approve'], array_column(rows('SELECT permission FROM role_permissions WHERE role = ?', [$rn]), 'permission')), 'a custom role appears in the loan process and can carry its steps');
+eq(array_values(array_filter(Roles::all(), fn($x) => $x['role'] === $rn))[0]['users'] + 0, 1, 'the role list shows how many people hold each role');
+ok(strlen(Roles::summary($rn)) > 20 && str_contains(Roles::summary($rn), 'pproves loans'), 'each role is described in plain words from what it may do (' . Roles::summary($rn) . ')');
+
+throws(fn() => Roles::delete('Cashier'), 'standard role', 'a standard role cannot be deleted');
+throws(fn() => Roles::delete($rn), 'first', 'a role with people in it cannot be deleted');
+q('UPDATE users SET role = ? WHERE id = ?', ['Loan Officer', $ccId]);
+Roles::delete($rn);
+ok(!val('SELECT COUNT(*) FROM roles WHERE role = ?', [$rn]) && !val('SELECT COUNT(*) FROM role_permissions WHERE role = ?', [$rn]), 'an empty role of the organisation\'s own can be removed completely');
+
+$guide = System::setupGuide();
+eq(count($guide), 6, 'the setup guide has six stages');
+$keys = []; foreach ($guide as $items) foreach ($items as $it) $keys[] = $it[0];
+ok(count($keys) >= 14 && in_array('process', $keys, true) && in_array('levels', $keys, true) && in_array('limits', $keys, true), 'covering profile, offices, roles, staff, process, approvals, money and safety');
+set_setting('setup_done_roles', '1', 1);
+ok((bool)array_filter(array_merge(...array_values(System::setupGuide())), fn($it) => $it[0] === 'roles' && $it[2]), 'a judgement step ticks when marked done');
+
+// back to the defaults used by the rest of the suite
+set_setting('approval_levels', '2', 1); set_setting('approval_level_names', '', 1);
+eq(Approvals::levels(), ['Branch Manager', 'COO'], 'two levels again');
+q("DELETE FROM approval_limits WHERE category = 'loan'"); q('DELETE FROM approval_level_limits');
+
 section('Code health: no PHP warnings, notices or deprecations during the whole run');
 ok(!$phpIssues, 'the suite ran without a single PHP warning or notice' . ($phpIssues ? ' — first: ' . implode(' | ', array_slice(array_unique($phpIssues), 0, 5)) : ''));
 echo "\n----------------------------------------\n";

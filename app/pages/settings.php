@@ -73,7 +73,7 @@ $GROUPS = [
         'eod_pre_backup' => ['Backup BEFORE closing the business date', 'select', ['ask' => 'Offered at approval (ticked by default)', 'always' => 'Always — the day is not closed if the backup fails']],
         'eod_align_branches' => ['All branches share one system date', 'checkbox', 'ON: a branch cannot run End of Day while another branch is still on an earlier date, so every branch moves to the next day together.'],
         'collection_target_monthly' => ['Monthly collection target (UGX, 0 = none)', 'money', 'Shown as a dashed line on the Collections trend chart.'],
-        'reopen_authority' => ['Reopening a closed business date is authorized by', 'select', ['branch_manager' => 'Branch Manager', 'coo' => 'COO']],
+        'reopen_authority' => ['Reopening a closed business date is authorized by', 'select', ['branch_manager' => first_level_name(), 'coo' => top_name()]],
     ]],
     'email' => ['Email', 'settings.manage', [
         'smtp_host' => ['Mail server (SMTP host)', 'text', 'e.g. smtp.gmail.com or your provider. Leave empty to keep emails in a log file only.'], 'smtp_port' => ['Port', 'number', '587 (STARTTLS) or 465 (SSL).'],
@@ -236,7 +236,7 @@ if ($tab === 'hub') {
         'eod' => ['clock', 'Cash & End of Day', 'Working days, closing rules, expense limit, reopening authority.'],
         'email' => ['mail', 'Email', 'Mail server used for password reset and invitation emails; send a test message.'],
         'security' => ['lock', 'Security & recovery', 'Sessions, passwords, MFA roles, backups, RTO / RPO.'],
-        'limits' => ['check', 'Approval limits', 'Who can approve how much; anything above goes to the COO.'],
+        'limits' => ['check', 'Approval limits', 'Levels, who holds them, and how much each may approve; anything above goes up a level.'],
         'calendar' => ['calendar', 'Business calendar', 'Holidays and special working days.'],
         'mybranch' => ['building', 'My branch', 'Working days and closing time for your branch.'],
     ];
@@ -272,6 +272,7 @@ if ($tab === 'hub') {
 tabs($tabs, $tab);
 
 if ($tab === 'limits') {
+    redirect(url('approvalrights'));   // levels, roles and limits now live on one page
     echo '<div class="notice info">Approval limits are set by the institution. <b>The system does not invent any amount.</b> A blank limit means “not configured”: nothing is escalated automatically for that category. Above the Branch Manager limit, approval goes to the COO.</div>';
     echo '<div class="card"><h2>Branch Manager limits (UGX)</h2>';
     form_open(url('settings', ['a' => 'limits', 'tab' => 'limits']), ['attrs' => 'style="display:block"']);

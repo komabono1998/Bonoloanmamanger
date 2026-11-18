@@ -225,7 +225,7 @@ function migrate(): array
     }
     if ($applied && function_exists('ensure_default_roles')) { try { ensure_default_roles(); } catch (Throwable $e) { error_log($e); } }
     if ($applied && function_exists('backfill_staff_numbers')) { try { backfill_staff_numbers(); } catch (Throwable $e) { error_log($e); } }
-    if (function_exists('sync_admin_role')) { try { sync_admin_role(); } catch (Throwable $e) { error_log($e); } }
+    if (function_exists('sync_admin_role')) { try { sync_admin_role(); backfill_role_levels(); } catch (Throwable $e) { error_log($e); } }
     $mark = 'triggers:' . TRIGGERS_VERSION;
     if ($applied || !(int)val('SELECT COUNT(*) FROM schema_migrations WHERE name = ?', [$mark])) {
         install_triggers();

@@ -14,7 +14,7 @@ final class System
     {
         $gaps = profile_gaps();
         $profileGaps = array_values(array_diff($gaps, ['logo']));
-        $coo = (int)val("SELECT COUNT(*) FROM users WHERE role = 'COO' AND status = 'active'");
+        $coo = Approvals::topCount();   // people who hold the top approval level
         $staff = (int)val("SELECT COUNT(*) FROM users WHERE status = 'active' AND role <> 'System Administrator'");
         $branches = (int)val("SELECT COUNT(*) FROM branches WHERE status = 'active'");
         $myMfa = uid() ? (int)val('SELECT mfa_enabled FROM users WHERE id = ?', [uid()]) : 0;
@@ -32,6 +32,66 @@ final class System
             ['Recovery objectives (RTO / RPO)', setting('rto_hours') !== '' && setting('rpo_hours') !== '', 'Approved by management', ['settings', ['tab' => 'security']], 'clock'],
             ['First verified backup', $last !== null, $last ? 'Last: ' . fmt_dt($last['at']) : 'Run a backup now', ['backup', []], 'database'],
         ];
+    }
+
+    /**
+     * The guide an organisation follows to set itself up, in the order that works: [group => [[key, label, done, hint, [page, params], manual?]]].
+     * Most steps tick themselves from what exists; the few that are a judgement ("I have reviewed the roles") are ticked by hand.
+     */
+    public static function setupGuide(): array
+    {
+        $flag = fn(string $k) => setting('setup_done_' . $k) === '1';
+        $profileGaps = array_values(array_diff(profile_gaps(), ['logo']));
+        $branches = (int)val("SELECT COUNT(*) FROM branches WHERE status = 'active'");
+        $staff = (int)val("SELECT COUNT(*) FROM users WHERE status = 'active' AND role <> 'System Administrator'");
+        $nobody = Process::stepsWithoutPeople();
+        $noApprover = [];
+        foreach (rows("SELECT id, name FROM branches WHERE status = 'active'") as $b) if (!array_filter(Approvals::approvers((int)$b['id']), fn($u) => $u['role'] !== 'System Administrator')) $noApprover[] = $b['name'];
+        $unconf = Approvals::unconfigured();
+        $products = (int)val('SELECT COUNT(*) FROM loan_products');
+        $myMfa = uid() ? (int)val('SELECT mfa_enabled FROM users WHERE id = ?', [uid()]) : 0;
+        $last = Backup::lastSuccess();
+        $mfaOff = setting('mfa_enforced') === '0';
+        return [
+            '1 · Your organisation' => [
+                ['profile', 'Organisation profile', !$profileGaps, $profileGaps ? 'Still missing: ' . implode(', ', $profileGaps) : 'Name, address and contacts are set', ['settings', ['tab' => 'business']], false],
+                ['logo', 'Logo and colour', setting('business_logo') !== '', setting('business_logo') !== '' ? 'Shown on every receipt, report and form' : 'Upload your logo for receipts, reports and forms', ['settings', ['tab' => 'business']], false],
+                ['offices', 'Offices (branches)', $branches >= 1, $branches . ' active office' . ($branches === 1 ? '' : 's') . '. Add one for every place that serves clients.', ['branches', []], false],
+            ],
+            '2 · People and roles' => [
+                ['roles', 'Review the roles', $flag('roles'), 'Standard roles are ready to use. Change them or add your own.', ['roles', []], true],
+                ['staff', 'Add your staff', $staff >= 1, $staff . ' staff account' . ($staff === 1 ? '' : 's') . '. Give each person a role and their offices.', ['users', []], false],
+            ],
+            '3 · How a loan moves' => [
+                ['process', 'Choose who does each step', !$nobody, $nobody ? 'Nobody can do yet: ' . implode(', ', array_map('mb_strtolower', $nobody)) : 'Every step of the loan process has someone to do it', ['process', []], false],
+                ['products', 'Loan products and terms', $products >= 1 || setting('setup_lending_confirmed') === '1', $products . ' loan product' . ($products === 1 ? '' : 's') . ' · interest ' . setting('interest_rate_pct') . '% a month. Fees and penalties are on the same pages.', ['products', []], false],
+                ['workflow', 'Loan workflow rules', $flag('workflow'), 'What must be checked before a loan can move on (documents, guarantors, assessment).', ['settings', ['tab' => 'workflow']], true],
+            ],
+            '4 · Who may approve' => [
+                ['levels', 'Approval levels and who holds them', !$noApprover && (int)val('SELECT COUNT(*) FROM roles WHERE approval_level IS NOT NULL') > 0, $noApprover ? 'No approver yet in: ' . implode(', ', $noApprover) : 'Every office has someone who can approve', ['approvalrights', []], false],
+                ['limits', 'Approval limits', !isset($unconf['loan']) && !isset($unconf['expense']), !$unconf ? 'All amounts are set' : count($unconf) . ' of ' . count(Approvals::CATEGORIES) . ' not set (until set, the first level may approve any amount)', ['approvalrights', []], false],
+            ],
+            '5 · Money and the first day' => [
+                ['cash', 'Opening cash and bank balances', (int)val("SELECT COUNT(*) FROM cash_movements WHERE ref_type = 'account_funding'") > 0 || $flag('cash'), 'Enter what each till, safe, bank and mobile-money account holds today.', ['cashbook', ['tab' => 'receipt']], true],
+                ['day', 'Open the first business day', (int)val('SELECT COUNT(*) FROM business_days') > 0, 'The system date and each day End of Day start here.', ['eod', []], false],
+            ],
+            '6 · Keep it safe' => [
+                ['mfa', 'Multi-factor sign-in', !$mfaOff && ($myMfa || setting('mfa_required_roles') !== ''), $mfaOff ? 'Switched off. Turn it on before real use.' : ($myMfa ? 'Your account is protected' : 'Protect your own account'), $mfaOff ? ['settings', ['tab' => 'security']] : ['mfa', []], false],
+                ['backup', 'First verified backup', $last !== null, $last ? 'Last: ' . fmt_dt($last['at']) : 'Take one now, then keep a second copy somewhere else.', ['backup', []], false],
+                ['email', 'Email (for password resets and notices)', mail_configured(), mail_configured() ? 'Connected' : 'Optional, but people cannot reset their own passwords without it.', ['settings', ['tab' => 'email']], false],
+            ],
+        ];
+    }
+
+    /** [done, total] of the setup guide, remembered for ten minutes so the dashboard stays quick. */
+    public static function setupProgress(bool $fresh = false): array
+    {
+        $memo = explode('|', (string)setting('cache.setup_progress'));
+        if (!$fresh && count($memo) === 3 && time() - (int)$memo[2] < 600) return [(int)$memo[0], (int)$memo[1]];
+        $t = 0; $d = 0;
+        foreach (self::setupGuide() as $items) foreach ($items as $it) { $t++; if ($it[2]) $d++; }
+        set_setting('cache.setup_progress', $d . '|' . $t . '|' . time(), null, false);
+        return [$d, $t];
     }
 
     /** Full health snapshot for administrators / COO. */

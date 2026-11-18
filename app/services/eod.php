@@ -218,8 +218,8 @@ final class Eod
             . '<li>Next system date: <b>' . e($nextDate ? fmt_date($nextDate) : 'not yet opened') . '</b></li><li>Closing backup: <b>' . ($backupOk ? 'verified' : 'FAILED - take a manual backup') . '</b></li>'
             . '<li>Run by: ' . e(user()['full_name']) . ' at ' . e(fmt_dt(now())) . '</li></ul>';
         $to = [];
-        foreach (rows("SELECT DISTINCT u.email FROM users u LEFT JOIN user_branches ub ON ub.user_id = u.id WHERE u.status = 'active' AND u.email IS NOT NULL AND u.email <> ''
-                       AND (u.role = 'COO' OR u.id = ? OR (ub.branch_id = ? AND u.role = 'Branch Manager'))", [uid(), $branch]) as $r) $to[] = $r['email'];
+        foreach (Approvals::approvers($branch) as $r) if (!empty($r['email'])) $to[] = $r['email'];   // everyone who approves in this branch, at any level
+        if (!empty(user()['email'])) $to[] = user()['email'];
         foreach (array_unique($to) as $addr) { try { send_mail($addr, $subject, $html); } catch (Throwable $e) { error_log('EOD notice not sent to ' . $addr . ': ' . $e->getMessage()); } }
         audit('End-of-Day notice sent', 'End of Day', 'business_day', $date, null, count(array_unique($to)) . ' recipient(s)', '', '', null, null, $branch);
     }
@@ -476,9 +476,9 @@ final class Eod
             $version = $rec ? $rec['version'] + 1 : 1;
             $summary = self::summary($date, $branch);
             $var = self::absVariance($date, $branch);
-            $required = $var > 0 ? Approvals::required('eod_variance', $var, $branch) : 'Branch Manager';
+            $required = $var > 0 ? Approvals::required('eod_variance', $var, $branch) : Approvals::levels()[0];
             $id = insert('eod_records', [
-                'branch_id' => $branch, 'business_date' => $date, 'version' => $version, 'status' => $required === 'COO' ? 'Escalated to COO' : 'Awaiting Manager Review',
+                'branch_id' => $branch, 'business_date' => $date, 'version' => $version, 'status' => Approvals::isTop($required) ? 'Escalated to COO' : 'Awaiting Manager Review',
                 'summary_json' => json_encode($summary), 'submitted_by' => uid(), 'submitted_at' => now(), 'notes' => $notes ?: null, 'required_authority' => $required,
             ]);
             audit('EOD submitted for review', 'End of Day', 'eod_record', $id, null, ['date' => $date, 'version' => $version, 'review by' => $required, 'variance' => $var], '', '', null, null, $branch);
@@ -499,9 +499,9 @@ final class Eod
         must(!val('SELECT COUNT(*) FROM cashier_sessions WHERE branch_id = ? AND business_date = ? AND cashier_id = ?', [$branch, $date, uid()]), 'You acted as a cashier on this business date and cannot approve its reconciliation.');
         // re-evaluate: variance may have been changed by a reopened till
         $var = self::absVariance($date, $branch);
-        $required = $var > 0 ? Approvals::required('eod_variance', $var, $branch) : 'Branch Manager';
-        if ($required === 'COO' || $rec['status'] === 'Escalated to COO') {
-            must(can('authority.institution'), 'This End-of-Day carries a cash variance above the Branch Manager limit and must be approved by the COO (escalated review).');
+        $required = $var > 0 ? Approvals::required('eod_variance', $var, $branch) : Approvals::levels()[0];
+        if (Approvals::isTop($required) || $rec['status'] === 'Escalated to COO') {
+            must(Approvals::isTop(Approvals::authority()), 'This End-of-Day carries a cash variance above the ' . Approvals::name(Approvals::levels()[0]) . ' limit and must be approved by the ' . Approvals::name(Approvals::top()) . ' (escalated review).');
         }
         $blockers = self::blockers($date, $branch);
         must(!$blockers, 'EOD cannot be approved while required reconciliations are outstanding.');
@@ -563,7 +563,7 @@ final class Eod
 
     public static function reopenAuthority(): string
     {
-        return setting('reopen_authority') === 'coo' ? 'COO' : 'Branch Manager';
+        return setting('reopen_authority') === 'coo' ? Approvals::top() : Approvals::levels()[0];
     }
 
     public static function decideReopen(int $reqId, bool $approve, string $notes): void
@@ -574,7 +574,7 @@ final class Eod
         $branch = (int)$r['branch_id'];
         assert_active_branch($branch);
         must((int)$r['requested_by'] !== (int)uid(), 'Separation of duties: you cannot authorize your own reopening request.');
-        if ($approve && self::reopenAuthority() === 'COO') must(can('authority.institution'), 'Reopening a closed business date requires COO authorization under the current policy.');
+        if ($approve && Approvals::isTop(self::reopenAuthority())) must(Approvals::isTop(Approvals::authority()), 'Reopening a closed business date requires ' . Approvals::name(Approvals::top()) . ' authorization under the current policy.');
         tx(function () use ($r, $approve, $notes, $reqId, $branch) {
             update('eod_reopen_requests', ['status' => $approve ? 'Approved' : 'Rejected', 'decided_by' => uid(), 'decided_at' => now(), 'decision_notes' => $notes ?: null], 'id = :id', ['id' => $reqId]);
             if ($approve) {

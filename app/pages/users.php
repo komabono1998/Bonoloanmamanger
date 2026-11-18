@@ -3,6 +3,7 @@ $title = 'Users & access';
 $a = get('a');
 $tab = get('tab', 'users');
 $id = (int)get('id');
+if ($tab === 'roles') redirect(url('roles', get('role') ? ['role' => get('role')] : []));
 $roles = array_column(rows('SELECT role FROM roles ORDER BY sort_order'), 'role');
 
 function active_admins(): int { return (int)val("SELECT COUNT(*) FROM users WHERE role = 'System Administrator' AND status = 'active'"); }
@@ -30,7 +31,7 @@ if ($a === 'create') post_action(function () use ($roles) {
     if ($invite) $pw = bin2hex(random_bytes(12)) . 'Aa1!';   // never shown or used: the person sets their own through the link
     else password_policy_check($pw, ['username' => $un, 'email' => $email]);
     $branches = (array)($_POST['branches'] ?? []);
-    if (post('role') !== 'System Administrator' && post('role') !== 'COO') must(count($branches) > 0, 'Assign at least one branch to this user.');
+    if (!val("SELECT COUNT(*) FROM role_permissions WHERE role = ? AND permission = 'branch.all'", [post('role')]) && post('role') !== 'System Administrator') must(count($branches) > 0, 'Assign at least one office to this user (a role that sees every office does not need this).');
     $nid = tx(function () use ($un, $pw, $branches, $invite) {
         $nid = insert('users', ['full_name' => clean(post('full_name')), 'username' => $un, 'password_hash' => password_hash($pw, PASSWORD_DEFAULT), 'role' => post('role'), 'phone' => clean(post('phone')) ?: null,
             'email' => clean(post('email')) ?: null, 'status' => 'active', 'created_at' => now(), 'created_by' => uid(), 'password_changed_at' => now(), 'must_change_password' => ($invite || post('must_change')) ? 1 : 0]);
@@ -183,19 +184,6 @@ if ($a === 'roleperms') post_action(function () {
 page_head('Users & access', $tab === 'users' && $a !== 'new' && $a !== 'edit' ? btn('New user', url('users', ['a' => 'new']), 'primary') : '', 'The System Administrator holds every user right, with access to all reports and configuration.');
 tabs(['users' => 'Users', 'roles' => 'Role permissions', 'matrix' => 'Access matrix'], $tab);
 
-function perm_grid(array $checked, array $roleDefault = [], bool $disabled = false): void
-{
-    foreach (permission_catalogue() as $group => $perms) {
-        echo '<h3>' . e($group) . '</h3><div class="perm-grid">';
-        foreach ($perms as $k => $label) {
-            $isOv = $roleDefault && (in_array($k, $checked, true) !== in_array($k, $roleDefault, true));
-            $tech = in_array($k, technical_permissions(), true) ? ' <span class="badge b-info">technical</span>' : (in_array($k, financial_authority_permissions(), true) ? ' <span class="badge b-warn">financial</span>' : '');
-            echo '<label><input type="checkbox" name="perm[' . e($k) . ']" value="1"' . (in_array($k, $checked, true) ? ' checked' : '') . ($disabled ? ' disabled' : '') . '> ' . e($label) . $tech . ($isOv ? ' <span class="badge b-warn">override</span>' : '') . '</label>';
-        }
-        echo '</div>';
-    }
-}
-
 if ($tab === 'users' && $a === 'new') {
     echo '<div class="card"><h2>New user</h2>';
     form_open(url('users', ['a' => 'create']), ['upload' => true]);
@@ -294,7 +282,7 @@ if ($tab === 'users' && $a === 'new') {
     $us = rows('SELECT * FROM users ORDER BY status, full_name');
     $ub = [];
     foreach (rows('SELECT ub.user_id, b.name FROM user_branches ub JOIN branches b ON b.id = ub.branch_id ORDER BY b.name') as $r) $ub[$r['user_id']][] = $r['name'];
-    foreach ($us as &$r) $r['branches'] = $r['role'] === 'COO' ? 'All (COO)' : implode(', ', $ub[$r['id']] ?? []);
+    foreach ($us as &$r) $r['branches'] = $r['role'] === 'System Administrator' || val("SELECT COUNT(*) FROM role_permissions WHERE role = ? AND permission = 'branch.all'", [$r['role']]) ? 'All offices' : implode(', ', $ub[$r['id']] ?? []);
     unset($r);
     data_table(['photo' => ['', fn($r) => pfp(user_photo_map()[(int)$r['id']] ?? null, $r['full_name'], 34)], 'staff_no' => 'Staff ID', 'full_name' => 'Name', 'username' => 'Username', 'role' => 'Role', 'branches' => 'Branches', 'phone' => 'Phone', 'mfa_enabled' => ['MFA', fn($r) => $r['mfa_enabled'] ? badge('Active') : (mfa_required_for($r) ? badge('Pending') : '<span class="muted">off</span>')],
         'status' => ['Status', 'badge'], 'last_login' => ['Last login', 'dt'],

@@ -66,6 +66,7 @@ function install_system(string $businessName, string $fullName, string $username
     migrate();
     return tx(function () use ($businessName, $fullName, $username, $password, $branchName, $branchCode, $profile) {
         seed_reference_data();
+        backfill_role_levels();
         if ($businessName !== '') set_setting('business_name', $businessName, null, false);
         $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($profile['institution_code'] ?? '')));
         must($code === '' || (strlen($code) >= 2 && strlen($code) <= 6), 'Institution code must be 2-6 letters or numbers.');

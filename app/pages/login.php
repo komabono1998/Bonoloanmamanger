@@ -6,6 +6,7 @@ function finish_login(): void
     $to = $_SESSION['after_login'] ?? '';
     unset($_SESSION['after_login']);
     try { Backup::autoIfDue(); } catch (Throwable $e) { error_log($e); }
+    if (can('settings.manage') && setting('setup_seen') !== '1') redirect(url('start'));   // a new organisation's administrator starts at the guide, once
     $ok = $to && str_starts_with($to, '/') && !str_starts_with($to, '//') && str_contains($to, 'index.php') && !str_contains($to, 'p=login') && !str_contains($to, 'p=logout');
     redirect($ok ? $to : url('dashboard'));
 }
@@ -44,9 +45,15 @@ if (is_post()) {
     redirect(url('login', trim((string)post('org')) !== '' && !empty($GLOBALS['__tenant_unknown']) ? ['org' => trim((string)post('org'))] : []));
 }
 ?>
+<?php
+// A cloud service serves many organisations: the sign-in page names none of them until one is chosen (a code typed, or remembered on this device).
+$multi = !$fresh && (Tenancy::enabled() || (bool)Tenancy::all());
+$neutral = $multi && !tenant() && trim((string)get('org')) === '';
+?>
 <div class="card login-card">
   <?= animated_logo() ?>
-  <?php if ($fresh): ?><h1 style="text-align:center">Sign in</h1>
+  <?php if ($fresh || $neutral): ?><h1 style="text-align:center">Sign in</h1>
+  <?php if ($neutral && !$mfaStep): ?><p class="muted" style="text-align:center;margin-top:-.4rem">Enter your organisation code, then your own username and password.</p><?php endif; ?>
   <?php else: ?><h1 style="text-align:center"><?php if (logo_url()): ?><img src="<?= e(logo_url()) ?>" alt="" class="inst-logo"><?php endif; ?><?= e(business_name()) ?></h1><?php endif; ?>
   <?php if ($mfaStep): ?>
     <p class="muted" style="text-align:center">Enter the 6-digit code from your authenticator app (or a recovery code).</p>
@@ -58,11 +65,11 @@ if (is_post()) {
     <?php if (get('cancel')) { unset($_SESSION['mfa_uid']); redirect(url('login')); } ?>
   <?php else: ?>
     <?php form_open(null, ['attrs' => 'class="login-form"']) ?>
-      <?php $orgShown = !$fresh && (Tenancy::all() || tenant() || get('org') !== null && get('org') !== ''); ?>
+      <?php $orgShown = !$fresh && ($neutral || Tenancy::all() || tenant() || get('org') !== null && get('org') !== ''); ?>
       <?php if (!$fresh): ?>
         <div id="org-field"<?= $orgShown ? '' : ' hidden' ?>>
           <label for="lf-org">Organisation code :</label>
-          <input id="lf-org" type="text" name="org" value="<?= e(tenant() ? org_code() : (string)get('org')) ?>" placeholder="e.g. <?= e(Tenancy::primaryCode() ?: 'ABC-7KQ3') ?>  (or leave blank for <?= e(business_name_primary()) ?>)" autocapitalize="none" spellcheck="false" autocomplete="organization"<?= $orgShown ? '' : ' disabled' ?>>
+          <input id="lf-org" type="text" name="org" value="<?= e(tenant() ? org_code() : (string)get('org')) ?>" placeholder="<?= $neutral ? 'e.g. ABC-7KQ3' : 'e.g. ' . e(Tenancy::primaryCode() ?: 'ABC-7KQ3') . '  (or leave blank for ' . e(business_name_primary()) . ')' ?>" autocapitalize="none" spellcheck="false" autocomplete="organization"<?= $orgShown ? '' : ' disabled' ?>>
           <small class="muted">The code your organisation gave you, like <b>ABC-7KQ3</b>. Find it in the menu under Organisation code after signing in.</small>
         </div>
         <?php if (Tenancy::listVisible() && count($dir = Tenancy::directory()) > 1): ?>
@@ -72,7 +79,7 @@ if (is_post()) {
           </div>
         <?php endif; ?>
         <div class="org-switch"><a href="<?= e(url('findorg')) ?>"><?= icon('mail', 14) ?> Forgot your organisation code? Email it to me</a></div>
-        <?php if (!$orgShown): ?><div class="org-switch"><span class="muted">Not with <?= e(business_name()) ?>?</span> <button type="button" class="linkbtn" data-org-toggle><?= icon('building', 14) ?> Sign in to a different organisation</button></div><?php endif; ?>
+        <?php if (!$orgShown && !$neutral): ?><div class="org-switch"><span class="muted">Not with <?= e(business_name()) ?>?</span> <button type="button" class="linkbtn" data-org-toggle><?= icon('building', 14) ?> Sign in to a different organisation</button></div><?php endif; ?>
       <?php endif; ?>
       <label for="lf-user">Username :</label>
       <input id="lf-user" type="text" name="username" placeholder="Username, email or Staff ID" required autofocus autocomplete="username" value="<?= e((string)old('username', '')) ?>">

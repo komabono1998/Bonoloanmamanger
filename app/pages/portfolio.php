@@ -14,7 +14,7 @@ $list = rows("SELECT l.id, l.loan_no, c.client_no, c.full_name, l.approved_princ
               FROM loans l JOIN clients c ON c.id = l.client_id JOIN v_loan_balances b ON b.loan_id = l.id JOIN users u ON u.id = l.officer_id
               WHERE " . implode(' AND ', $w) . ' ORDER BY l.due_date, l.id LIMIT 1000', array_merge([$asOf], $p));
 page_head('Loan portfolio', '', 'Register of all disbursed loans with balances derived from the transaction ledger.');
-$offs = []; foreach (rows("SELECT id, full_name FROM users WHERE role IN ('Loan Officer','Branch Manager','COO','System Administrator') ORDER BY full_name") as $u) $offs[$u['id']] = $u['full_name'];
+$offs = users_with_perm('loan.create|loan.assess|loan.view');
 filter_bar((count(accessible_branch_ids()) > 1 ? ['branch' => ['label' => 'Branch', 'type' => 'select', 'all' => 'All my branches', 'options' => branch_options()]] : []) + ['q' => ['label' => 'Search', 'placeholder' => 'Loan, client, phone'],
     'status' => ['label' => 'Show', 'type' => 'select', 'all' => 'All disbursed', 'options' => ['open' => 'Open (Active + Overdue)', 'Active' => 'Active', 'Overdue' => 'Overdue', 'Closed' => 'Closed']],
     'soon' => ['label' => 'Maturing', 'type' => 'select', 'all' => 'Any time', 'options' => ['1' => 'Within 7 days']],

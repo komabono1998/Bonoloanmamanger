@@ -82,6 +82,7 @@ function setting_defaults(): array
         'session_timeout_min' => '15',
         'password_min_length' => '10',
         'password_max_age_days' => '0',
+        'approval_levels' => '2', 'approval_level_names' => '',
         'allow_org_registration' => '', 'show_org_list' => '', 'email_org_discovery' => '1',
         'financial_year_start' => '1', 'receipt_title' => 'PAYMENT RECEIPT',
         'password_complexity' => '1', 'password_history' => '5', 'lockout_attempts' => '5', 'lockout_minutes' => '5',
@@ -149,5 +150,5 @@ function business_name(): string { return setting('business_name'); }
 /** May the System Administrator configure lending policy and approval limits? (Institution choice; always true until a COO exists.) */
 function policy_bootstrap_open(): bool
 {
-    return can('settings.manage') && (setting('admin_manages_policy') === '1' || !(int)val("SELECT COUNT(*) FROM users WHERE role = 'COO' AND status = 'active'"));
+    return can('settings.manage') && (setting('admin_manages_policy') === '1' || !Approvals::topCount());
 }

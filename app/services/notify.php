@@ -21,7 +21,7 @@ final class Notify
                 if ($uid === $except) continue;
                 $have = user_permissions($uid);
                 if (!array_intersect(explode('|', $perms), $have)) continue;
-                if ($branch && !in_array($u['role'], ['System Administrator', 'COO'], true) && !in_array('branch.all', $have, true)
+                if ($branch && !in_array('branch.all', $have, true)
                     && !val('SELECT COUNT(*) FROM user_branches WHERE user_id = ? AND branch_id = ?', [$uid, $branch])) continue;
                 $n += self::toUser($uid, $branch, $kind, $title, $body, $url, $refType, $refId, $dedupe, $u['email']) ? 1 : 0;
             }

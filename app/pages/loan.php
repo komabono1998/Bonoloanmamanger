@@ -13,7 +13,7 @@ if ($a === 'accept') post_action(function () use ($id) {
     return post('decision') === 'accept' ? 'Client acceptance recorded. The loan can now be disbursed.' : 'Client declined the offer.';
 });
 if ($a === 'extend') post_action(function () use ($id) { Loans::extendOffer($id, clean(post('reason'))); return 'Offer validity extended.'; });
-if ($a === 'escalate') post_action(function () use ($id) { Loans::escalate($id, clean(post('reason'))); return 'Loan escalated to the COO.'; });
+if ($a === 'escalate') post_action(function () use ($id) { Loans::escalate($id, clean(post('reason'))); return 'Loan escalated to the ' . top_name() . '.'; });
 if ($a === 'close') post_action(function () use ($id) { Loans::manualClose($id, clean(post('note'))); return 'Loan closed.'; });
 if ($a === 'early_settle') post_action(function () use ($id) { $po = LoanAccounts::earlySettle($id, post('reason')); return ['Rebate applied. The client now owes ' . ugx($po['settle']) . '; paying it in full closes the loan.', url('loan', ['id' => $id, 'tab' => 'account'])]; });
 if ($a === 'reschedule') post_action(function () use ($id) { LoanAccounts::reschedule($id, $_POST); return ['Loan rescheduled. The new schedule is on the Repayment schedule tab.', url('loan', ['id' => $id, 'tab' => 'schedule'])]; });
@@ -118,7 +118,7 @@ if ($loan['approved_principal']) $act .= btn('Offer letter', url('print', ['doc'
 if ($loan['disbursed_at']) { $act .= btn('Statement', url('print', ['doc' => 'statement', 'id' => $id])); if (can('payment.view') || can('loan.disburse')) if ($dibId = (int)val('SELECT id FROM disbursements WHERE loan_id = ?', [$id])) $act .= btn('Disbursement voucher', url('print', ['doc' => 'voucher', 'id' => $dibId])) . btn('Disbursement receipt', url('print', ['doc' => 'disbreceipt', 'id' => $dibId])); }
 if (in_array($st, Loans::OPEN_STATUSES, true) && can('payment.record')) $act .= btn('Receive payment', url('payments', ['loan_id' => $id]), 'primary');
 page_head($loan['loan_no'], $act, $loan['client_name'] . ' · ' . $loan['client_no'] . ' · ' . branch_name((int)$loan['branch_id']));
-if ($loan['escalated_at'] && in_array($st, ['Submitted', 'Under Review'], true)) echo '<div class="notice info"><b>Escalated to the COO</b> on ' . e(fmt_dt($loan['escalated_at'])) . ': ' . e($loan['escalation_note']) . '</div>';
+if ($loan['escalated_at'] && in_array($st, ['Submitted', 'Under Review'], true)) echo '<div class="notice info"><b>Escalated to the ' . e(top_name()) . '</b> on ' . e(fmt_dt($loan['escalated_at'])) . ': ' . e($loan['escalation_note']) . '</div>';
 
 echo '<div class="kpis">'
     . ($loan['disbursed_at'] || $st === 'Closed' ? kpi('Account status', badge(LoanAccounts::statusOf($loan)), 'account ' . ($loan['account_no'] ?: $loan['loan_no']) . ' · stored status ' . $st) : '')

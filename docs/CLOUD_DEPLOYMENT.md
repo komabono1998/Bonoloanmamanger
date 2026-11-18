@@ -14,6 +14,19 @@ separate backups. This guide covers three ways to host it, the security settings
 > tested against a real PostgreSQL 16 server (160 automated checks pass on both PostgreSQL and SQLite). The Docker files and cloud-provider steps below were
 > **not** run in this environment (no Docker / cloud account) — do a staging deployment and the disaster-recovery drill before going live.
 
+## 0. How the service is organised (many organisations, one platform)
+
+* **One platform, many organisations.** Each customer organisation is a separate *workspace* with its **own database**, users, roles, branches, settings, files and backups. No query can reach
+  another organisation's data. The database named in your environment is the *main* one: it holds the registry of organisations (and the organisation that owns the platform).
+* **Organisation code.** Every organisation has one permanent code (like `ABC-7KQ3`). Staff type it on the sign-in page; a device remembers it afterwards. Staff can also sign in with just
+  their email and password (the platform finds their organisation), or ask for the code by email.
+* **Creating organisations.** Either let customers set themselves up (`SELF_REGISTRATION=1`, rate-limited, then each organisation follows the in-app *Setup guide*), or keep it closed (`0`) and create them
+  yourself under *Administration → Organisations* (also where you switch an organisation off or on, copy its code and sign-in link, and email a code).
+* **Landing page.** The sign-in page names no organisation. The organisation list on it is off unless you set `SHOW_ORG_LIST=1` (keep it off on the internet).
+* **Per-organisation configuration** (roles, loan process, approval levels and limits per office) is done by that organisation's own administrator; see `docs/ORGANISATION_SETUP.md`.
+* **PostgreSQL:** the application database user needs `CREATEDB`, because each organisation gets a database. Backups are per organisation (the scheduled backup covers the main one; each organisation's
+  administrator sees and runs their own under *Backup & Recovery*; take a platform-level `pg_dumpall` as well).
+
 ## 1. What you need
 
 | Component | Requirement |
