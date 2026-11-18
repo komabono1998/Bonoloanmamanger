@@ -16,10 +16,10 @@ Two routes. **Route A (shared hosting, SQLite)** is the quickest and is what thi
 3. **Security > SSL**: make sure the free SSL certificate is **active** for the domain, then switch on **Force HTTPS**. The application insists on HTTPS in production.
 
 ### 3. Upload the files
-1. Unzip `bono-loan-manager-infinityfree.zip` on your computer (the same package works; the name is historical).
+1. Use `bono-hostinger.zip` (a clean package: the program only, no data and no secret keys). You do not need to unzip it on your computer: upload the zip itself.
 2. In hPanel open **Files > File Manager** (or use FTP / the Git integration). Go to `public_html` (the folder may sit under `domains/your-domain/public_html`).
 3. Delete Hostinger's default `index.html`/`default.php` there.
-4. Upload everything inside the unzipped folder into `public_html`: `app`, `assets`, `database`, `deploy`, `docs`, `storage`, `index.php`, `.htaccess`, `hostcheck.php`. (Easiest: upload the **zip** itself into `public_html`, right-click > **Extract**, then delete the zip.) Hidden files such as `.htaccess` must be there: switch on "Show hidden files".
+4. The zip already has the right layout: its contents go straight into `public_html` (`index.php`, `.htaccess`, `app`, `assets`, `database`, `storage`, `tools`, `deploy`, `docs`, `hostcheck.php`). (Easiest: upload the **zip** itself into `public_html`, right-click > **Extract**, then delete the zip.) Hidden files such as `.htaccess` must be there: switch on "Show hidden files".
 
 ### 4. Check the host
 Open `https://your-domain/hostcheck.php`. Every red **MISSING** must be cleared. When all green, **delete `hostcheck.php`**.
@@ -30,13 +30,16 @@ Hostinger lets you create folders **above** `public_html`, which the internet ca
 ### 6. Configure
 Create `env.php` inside `public_html` from `deploy/hostinger/env.example.php.txt` and change:
 * `APP_KEY` (40+ random characters, keep a copy in a safe place; losing it makes saved two-step-login secrets unreadable),
-* the three data paths to your `bono-data` folders,
-* `APP_URL` to your https address.
+* the three data paths to your `bono-data` folders (the folders for each organisation's own database, files and backups are created inside them automatically),
+* `APP_URL` to your https address,
+* `SELF_REGISTRATION`: `1` lets each organisation create its own account from the sign-in page (the service model: recommended for a website that serves many microfinance organisations; it is rate-limited). `0` means only you create organisations, under Administration > Organisations.
 
 ### 7. First start
 1. Open `https://your-domain/`. A fresh installation shows a **plain sign-in page** with a single button: **Set up a new organisation**.
-2. Click it, enter the organisation, first branch and System Administrator (strong password). The sign-in page then carries your organisation's name and logo.
-3. Sign in and set up two-step verification (authenticator app) when asked.
+2. Click it and create **your own** organisation first (the owner of the website): organisation name, first office and the System Administrator (strong password). You are shown its **organisation code**: write it down.
+3. Sign in and set up two-step verification (authenticator app) when asked. The **Setup guide** then walks you through roles, loan process and approval rights.
+4. From now on the sign-in page is **neutral**: it names no organisation. Each organisation that signs up (or that you create under Administration > Organisations) gets its own permanent code; once created, that browser opens straight to the organisation's own sign-in page with its name under the Bono logo, and its staff sign in with a username and password (or with their email and password, or by typing the organisation's name). The code list on the sign-in page stays off unless you turn it on.
+5. Each organisation follows `docs/ORGANISATION_SETUP.md` to set up its roles, loan process and who approves what. Each organisation's data lives in its own separate database.
 
 ### 8. Check the protection
 These addresses must answer **403 or 404**: `/app/`, `/database/migrations/001_initial.sql`, `/storage/`, `/env.php` (blank page is fine), `/.env`. If you can see files, fix `.htaccess` before entering data.
@@ -46,6 +49,9 @@ Create a mailbox in hPanel (**Emails > Email Accounts**, e.g. `noreply@your-doma
 
 ### 10. Go-live set-up (System Administrator)
 Follow `docs/UAT_GUIDE.md` section 1: institution profile (address, phones, logo, colour), branches, users and roles (Administration > Loan Process Roles), lending policy (rates, fees, penalties **only when management confirms**, approval limits, workflow rules), opening balances for safes/banks/mobile money, then **start the business day** for each branch. Add counties/villages missing from the national lists on *Administration > Uganda Locations*.
+
+### 10b. Scheduled backups (recommended)
+In hPanel > **Advanced > Cron Jobs** add a daily job (for example 02:00) running `php /home/u123456789/domains/your-domain.com/public_html/tools/scheduled_backup.php` (use the real path from File Manager). It backs up the main organisation; every other organisation's backup is made automatically when someone signs in, and each organisation's administrator can see and download theirs under Backup & Recovery.
 
 ### 11. Backups (do not skip)
 * The system backs up before End of Day and on a schedule when someone signs in (Backup & Recovery shows them). They are stored in `bono-data/backups` on the **same server**, so also **download** one regularly (weekly at least) to your own computer or cloud drive. Hostinger's own backups (Business plan) are a second layer, not the first.

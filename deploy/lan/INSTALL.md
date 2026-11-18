@@ -11,7 +11,7 @@ After XAMPP is installed (step 2) and the package is unzipped into `C:\xampp\htd
 * A reliable Windows PC (8 GB memory is plenty), **always on during working hours**, ideally on a UPS (battery backup) and cabled to the router.
 * Set Windows Update "active hours" so it never restarts in the middle of the working day.
 * Make sure the date, time and time zone (East Africa Time) are correct: business dates depend on it.
-* Give it a **fixed address**: in the router, reserve an IP for this computer (DHCP reservation) or set a static IP in Windows. Write it down, for example `192.168.1.136`.
+* Give it a **fixed address**: in the router, reserve an IP for this computer (DHCP reservation) or set a static IP in Windows. Write it down, for example `192.168.1.50`.
 
 ## 2. Install the web server (XAMPP)
 1. Install XAMPP (PHP 8.2 or newer) to `C:\xampp`.
@@ -25,7 +25,7 @@ After XAMPP is installed (step 2) and the package is unzipped into `C:\xampp\htd
 
 ## 4. Let the other computers reach it
 1. Run `deploy\lan\open-firewall.bat` **as Administrator** (right-click > Run as administrator). It lets the office network, and only the private network, reach port 80. Make sure the Wi-Fi/Ethernet is set to **Private** in Windows (Settings > Network).
-2. From another computer or phone on the same network open `http://SERVER-ADDRESS/bono/`, for example `http://192.168.1.136/bono/`. Create a bookmark, or put a shortcut on each desk.
+2. From another computer or phone on the same network open `http://SERVER-ADDRESS/bono/`, for example `http://192.168.1.50/bono/`. Create a bookmark, or put a shortcut on each desk.
 3. Optional friendly name: in the router's DNS settings add `bono.office` pointing to the server address, then use `http://bono.office/bono/`.
 
 ## 5. First start

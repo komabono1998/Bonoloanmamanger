@@ -73,7 +73,7 @@ function letterhead_lines(): array
     return array_values(array_filter([$b['name'], $b['address'], $b['contact'], $b['ids']]));
 }
 
-/** Short code for numbering, e.g. "EMglo FInance" -> EF, "Bono" -> BON. */
+/** Short code for numbering, e.g. "Green Valley Savings" -> GVS, "Bono" -> BON. */
 function institution_code_from(string $name): string
 {
     $words = preg_split('/[^A-Za-z0-9]+/', trim($name), -1, PREG_SPLIT_NO_EMPTY);
