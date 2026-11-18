@@ -19,7 +19,7 @@ if ($enabled) post_action(function () {
 $created = $enabled ? Tenancy::find(strtolower(trim((string)get('created')))) : null;
 ?>
 <div class="card wide">
-  <img class="sys-logo" src="<?= e(asset('bono-logo.png')) ?>" alt="Bono Loan Management System">
+  <?= animated_logo() ?>
   <h1 style="text-align:center">Set up a new organisation</h1>
   <?php if ($created): ?>
     <div class="notice info" style="text-align:center">Your organisation <b><?= e($created['name']) ?></b> is ready.</div>

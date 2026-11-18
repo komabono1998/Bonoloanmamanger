@@ -11,7 +11,7 @@ post_action(function () {
 });
 ?>
 <div class="card">
-  <img class="sys-logo" src="<?= e(asset('bono-logo.png')) ?>" alt="Bono Loan Management System">
+  <?= animated_logo() ?>
   <h1 style="text-align:center">Find my organisation</h1>
   <p class="muted" style="text-align:center">Signing in from a new phone or computer, or forgot your organisation code? Enter the email address on your account and we will email you the code and a sign-in link.</p>
   <?php form_open(null) ?>

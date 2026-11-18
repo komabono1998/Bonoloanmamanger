@@ -10,7 +10,7 @@ post_action(function () {
 $valid = PasswordReset::find($token) !== null;
 ?>
 <div class="card">
-  <img class="sys-logo" src="<?= e(asset('bono-logo.png')) ?>" alt="Bono Loan Management System">
+  <?= animated_logo() ?>
   <h1 style="text-align:center">Choose a password</h1>
   <?php if (!$valid): ?>
     <div class="notice bad">This link is invalid, has already been used, or has expired.</div>

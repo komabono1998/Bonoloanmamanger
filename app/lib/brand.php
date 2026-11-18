@@ -116,3 +116,27 @@ function brand_theme_css(): string
     foreach ($dark as $k => $v) $o .= "$k:$v;";
     return $o . '}}';
 }
+
+/**
+ * The Bono logo as inline SVG, animated on arrival: the dark bar drops in, the blue and orange blocks slide out, the dot pops, three growth bars
+ * rise one after another, then the name is drawn left to right and the line underneath is traced. Colours follow the light / dark theme.
+ * With "reduce motion" switched on in the device, it is simply shown.
+ */
+function animated_logo(string $label = 'Bono Core Banking System'): string
+{
+    $a = fn(string $f) => e(asset($f));
+    return '<svg class="logo-anim" viewBox="262 200 1440 428" role="img" aria-label="' . e($label) . '" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
+        . '<defs>'
+        . '<mask id="lm-word" maskUnits="userSpaceOnUse" x="690" y="262" width="810" height="224"><image href="' . $a('bono-word.png') . '" x="690" y="262" width="810" height="224"/></mask>'
+        . '<mask id="lm-tag" maskUnits="userSpaceOnUse" x="680" y="526" width="1016" height="54"><image href="' . $a('bono-tag.png') . '" x="680" y="526" width="1016" height="54"/></mask>'
+        . '<clipPath id="lc-word"><rect class="la-reveal" x="690" y="256" width="820" height="236"/></clipPath>'
+        . '</defs>'
+        . '<path class="la-bar" d="M351 213H294A20 20 0 0 0 274 233V532A20 20 0 0 0 294 552H351Z"/>'
+        . '<g class="la-blue"><path d="M363 214H454A79 79 0 0 1 454 371H363Z"/><circle class="la-dot" cx="450.5" cy="292.5" r="19.5"/></g>'
+        . '<g class="la-orange"><path d="M363 384H467A84 84 0 0 1 467 551H363Z"/>'
+        . '<rect class="la-b la-b1" x="408" y="500" width="15" height="22" rx="4"/><rect class="la-b la-b2" x="438" y="479" width="15" height="43" rx="4"/><rect class="la-b la-b3" x="469" y="456" width="15" height="66" rx="4"/></g>'
+        . '<g clip-path="url(#lc-word)"><rect class="la-word" x="690" y="262" width="810" height="224" mask="url(#lm-word)"/></g>'
+        . '<rect class="la-tag" x="680" y="526" width="1016" height="54" mask="url(#lm-tag)"/>'
+        . '<rect class="la-ul-g" x="793" y="608" width="898" height="4" rx="2"/><rect class="la-ul-o" x="683" y="608" width="106" height="4" rx="2"/>'
+        . '</svg>';
+}
