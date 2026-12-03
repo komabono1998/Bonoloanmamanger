@@ -126,11 +126,14 @@ function kpi(string $label, $value, string $sub = '', string $tone = ''): string
 
 /**
  * Data table. $cols: key => label | [label, fmt, class]. fmt: text|money|num|date|dt|badge|html|callable(row).
- * $opts: link (callable row => url), empty (message), class, totals (cols to total), id.
+ * $opts: link (callable row => url), empty (message), class, totals (cols to total), id,
+ *        group (callable row => heading; rows must already be in group order: adds headings, subtotals and a grand total).
  */
 function data_table(array $cols, array $rows, array $opts = []): void
 {
-    $cls = 'tbl datatable ' . ($opts['class'] ?? '');
+    $group = $opts['group'] ?? null;
+    // a grouped table is one continuous statement: no paging or re-sorting, which would separate rows from their subtotals
+    $cls = 'tbl ' . ($group ? 'grouped ' : 'datatable ') . ($opts['class'] ?? '');
     echo '<div class="tbl-wrap"><table class="' . $cls . '"' . (!empty($opts['id']) ? ' id="' . e($opts['id']) . '"' : '') . '><thead><tr>';
     $norm = [];
     foreach ($cols as $k => $c) {
@@ -140,9 +143,27 @@ function data_table(array $cols, array $rows, array $opts = []): void
         echo '<th class="' . e(trim($norm[$k]['class'])) . '">' . e($c[0]) . '</th>';
     }
     echo '</tr></thead><tbody>';
-    $tot = [];
+    $tot = []; $subTot = []; $current = null; $inGroup = 0;
+    $sumRow = function (string $label, array $sums, string $cls) use (&$norm) {
+        echo '<tr class="' . $cls . '">';
+        $first = true;
+        foreach ($norm as $k => $c) {
+            echo '<td class="' . e(trim($c['class'])) . '" data-label="' . e((string)$c['label']) . '">' . (isset($sums[$k]) ? '<b>' . num($sums[$k]) . '</b>' : ($first ? '<b>' . e($label) . '</b>' : '')) . '</td>';
+            $first = false;
+        }
+        echo '</tr>';
+    };
     if (!$rows) echo '<tr><td colspan="' . count($cols) . '" class="empty">' . e($opts['empty'] ?? 'Nothing to show.') . '</td></tr>';
     foreach ($rows as $r) {
+        if ($group) {
+            $name = (string)$group($r);
+            if ($name !== $current) {
+                if ($current !== null && $subTot) $sumRow('Subtotal', $subTot, 'sub-row');
+                echo '<tr class="group-row"><th colspan="' . count($cols) . '" scope="colgroup">' . e($name) . '</th></tr>';
+                $current = $name; $subTot = [];
+            }
+            foreach (($opts['totals'] ?? []) ?: [] as $k) if (isset($norm[$k]) && in_array($norm[$k]['fmt'], ['money', 'num'], true)) $subTot[$k] = ($subTot[$k] ?? 0) + (int)($r[$k] ?? 0);
+        }
         echo '<tr>';
         foreach ($norm as $k => $c) {
             $v = $r[$k] ?? '';
@@ -165,15 +186,12 @@ function data_table(array $cols, array $rows, array $opts = []): void
         }
         echo '</tr>';
     }
+    if ($group && $current !== null && $subTot) $sumRow('Subtotal', $subTot, 'sub-row');
     echo '</tbody>';
     if ($tot) {
-        echo '<tfoot><tr>';
-        $first = true;
-        foreach ($norm as $k => $c) {
-            echo '<td class="' . e(trim($c['class'])) . '" data-label="' . e((string)$c['label']) . '">' . (isset($tot[$k]) ? '<b>' . num($tot[$k]) . '</b>' : ($first ? '<b>Total</b>' : '')) . '</td>';
-            $first = false;
-        }
-        echo '</tr></tfoot>';
+        echo '<tfoot>';
+        $sumRow($group ? 'Grand total' : 'Total', $tot, 'total-row');
+        echo '</tfoot>';
     }
     echo '</table></div>';
 }

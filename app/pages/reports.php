@@ -130,12 +130,13 @@ if (str_contains($uses, 'v')) echo $selHtml('view', 'Statement', Gl::VIEWS, $p['
 if ($app['status']) echo $selHtml('status', 'Status', array_combine($app['status'], $app['status']), $p['status']);
 if (str_contains($uses, 'd')) echo '<div class="fld"><label>Days</label><input type="number" min="0" name="days" value="' . e($p['days'] ?: '') . '" placeholder="threshold"></div>';
 if ($app['amount']) echo '<div class="fld"><label>Amount from</label><input type="text" name="min" value="' . e($p['min']) . '" placeholder="0"></div><div class="fld"><label>Amount to</label><input type="text" name="max" value="' . e($p['max']) . '" placeholder="any"></div>';
+if ($app['group']) echo $selHtml('group', 'Group with subtotals by', $app['group'], $p['group'], 'No grouping');
 echo '<div class="fld wide"><label>Search in results</label><input type="search" name="q" value="' . e($p['q']) . '" placeholder="name, reference, phone…"></div>';
 echo '</div></div></div><div class="qf-actions"><button class="btn primary" type="submit">' . icon('search', 14) . ' Run report</button><a class="btn" href="' . e(url('reports', ['r' => $id])) . '">Reset</a></div></form>';
 echo '<script>document.querySelectorAll(".qf").forEach(function(f){f.querySelectorAll("[data-scope]").forEach(function(b){b.addEventListener("click",function(){var s=b.getAttribute("data-scope");f.querySelectorAll("[data-scope]").forEach(function(x){x.classList.toggle("on",x===b)});f.querySelectorAll("[data-scope-box]").forEach(function(box){var on=box.getAttribute("data-scope-box")===s;box.hidden=!on;if(!on){var sel=box.querySelector("select");if(sel)sel.value=""}})})})})</script>';
 
 // ---- what is applied
-$labels = ['Loan product' => ['product'], 'Period' => ['from', 'to', 'preset'], 'Branch' => ['branch'], 'Loan officer' => ['officer'], 'Cashier' => ['cashier'], 'Channel' => ['method'], 'Client' => ['client'], 'Loan' => ['loan'], 'Days' => ['days'], 'Status' => ['status'], 'Statement' => ['view'], 'Loan type' => ['type'], 'Amount from' => ['min'], 'Amount to' => ['max'], 'Text' => ['q']];
+$labels = ['Loan product' => ['product'], 'Period' => ['from', 'to', 'preset'], 'Branch' => ['branch'], 'Loan officer' => ['officer'], 'Cashier' => ['cashier'], 'Channel' => ['method'], 'Client' => ['client'], 'Loan' => ['loan'], 'Days' => ['days'], 'Status' => ['status'], 'Statement' => ['view'], 'Loan type' => ['type'], 'Amount from' => ['min'], 'Amount to' => ['max'], 'Text' => ['q'], 'Grouped by' => ['group']];
 $chips = '';
 $dflt = ReportRun::params([]);
 foreach (ReportRun::filterText($def, $p) as $lab => $val) {
@@ -169,5 +170,9 @@ echo '<div class="card report-doc" style="--bc:' . e(brand()['color']) . '">' . 
 foreach ($facts as $k => $v) echo '<div><span>' . e($k) . '</span><b>' . e($v) . '</b></div>';
 echo '</div>';
 if ($rep['note'] !== '' || $def['note'] !== '') echo '<div class="notice info"><b>Basis:</b> ' . e($rep['note'] !== '' ? $rep['note'] : $def['note']) . '</div>';
-data_table($rep['cols'], $rep['rows'], ['totals' => $rep['totals'], 'empty' => 'No data for these filters.']);
+$gk = $rep['group'] ?? '';
+data_table($rep['cols'], $rep['rows'], ['totals' => $rep['totals'], 'empty' => 'No data for these filters.'] + ($gk !== '' ? ['group' => fn($r) => ReportRun::groupName($r[$gk] ?? '')] : []));
+echo '<div class="rep-signs">';
+foreach (ReportRun::SIGNOFF as $i => $label) echo '<div><span></span>' . e($label) . ($i === 0 ? ': <b>' . e($u['full_name']) . '</b>' : '') . '<small>Signature and date</small></div>';
+echo '</div>';
 echo '<div class="rep-foot muted">' . e($def['id']) . ' · ' . e(business_name()) . ' · ' . e(fmt_dt(now())) . '</div></div>';

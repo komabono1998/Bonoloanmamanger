@@ -11,7 +11,7 @@ final class Xlsx
      * @param array[]  $rows       values; $numeric[col] = true makes the column a number
      * @param array    $totals     optional totals row (same width, null = blank)
      */
-    public static function build(string $sheetName, array $titleLines, array $head, array $rows, array $numeric = [], ?array $totals = null, ?string $color = null, ?array $logo = null): string
+    public static function build(string $sheetName, array $titleLines, array $head, array $rows, array $numeric = [], ?array $totals = null, ?string $color = null, ?array $logo = null, array $rowStyles = [], array $after = []): string
     {
         $color = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)$color) ? strtoupper(ltrim($color, '#')) : '131A2B';
         $img = null;
@@ -27,16 +27,22 @@ final class Xlsx
         foreach ($titleLines as $i => $t) { $r++; $sheet .= '<row r="' . $r . '">' . $cell(0, $r, $t, $i === 0 ? 4 : ($i === 1 ? 3 : 0)) . '</row>'; }
         $r++; $sheet .= '<row r="' . $r . '"/>';
         $r++; $hr = $r; $sheet .= '<row r="' . $r . '">'; foreach ($head as $c => $h) $sheet .= $cell($c, $r, $h, 1); $sheet .= '</row>';
-        foreach ($rows as $row) { $r++; $sheet .= '<row r="' . $r . '">'; foreach (array_values($row) as $c => $v) $sheet .= $cell($c, $r, $v, !empty($numeric[$c]) ? 2 : 0, !empty($numeric[$c])); $sheet .= '</row>'; }
+        foreach (array_values($rows) as $i => $row) {   // rowStyles: row index => 'group' (heading) or 'sub' (subtotal)
+            $r++; $sheet .= '<row r="' . $r . '">'; $kind = $rowStyles[$i] ?? '';
+            if ($kind === 'group') { $sheet .= $cell(0, $r, $row[0] ?? '', 6); for ($c = 1; $c < count($head); $c++) $sheet .= $cell($c, $r, null, 6); }
+            else foreach (array_values($row) as $c => $v) $sheet .= $cell($c, $r, $v, $kind === 'sub' ? 5 : (!empty($numeric[$c]) ? 2 : 0), !empty($numeric[$c]));
+            $sheet .= '</row>';
+        }
         if ($totals) { $r++; $sheet .= '<row r="' . $r . '">'; foreach (array_values($totals) as $c => $v) $sheet .= $cell($c, $r, $v, 5, $v !== null && is_numeric($v)); $sheet .= '</row>'; }
+        foreach ($after as $line) { $r++; $sheet .= '<row r="' . $r . '">' . $cell(0, $r, $line) . '</row>'; }
         $cols = '<cols>' . implode('', array_map(fn($c) => '<col min="' . ($c + 1) . '" max="' . ($c + 1) . '" width="' . min(48, max(12, mb_strlen((string)($head[$c] ?? '')) + 4)) . '" customWidth="1"/>', array_keys($head))) . '</cols>';
         $ws = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"><pane ySplit="' . $hr . '" topLeftCell="A' . ($hr + 1) . '" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' . $cols . '<sheetData>' . $sheet . '</sheetData>' . ($img ? '<drawing r:id="rId1"/>' : '') . '</worksheet>';
         $styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
             . '<fonts count="5"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="13"/><color rgb="FF' . $color . '"/><name val="Calibri"/></font><font><b/><sz val="15"/><name val="Calibri"/></font></fonts>'
-            . '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF' . $color . '"/><bgColor indexed="64"/></patternFill></fill></fills>'
+            . '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF' . $color . '"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE0E5EE"/><bgColor indexed="64"/></patternFill></fill></fills>'
             . '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            . '<cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
-            . '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="3" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/></cellXfs></styleSheet>';
+            . '<cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+            . '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="3" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/><xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs></styleSheet>';
         $name = preg_replace('/[\[\]\*\?:\/\\\\]/', '', mb_substr($sheetName, 0, 31)) ?: 'Report';
         $extra = [];
         if ($img) {

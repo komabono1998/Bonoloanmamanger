@@ -64,7 +64,9 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
             $groups[$group][] = [$key, $label];
         }
         foreach ($groups as $g => $items): ?>
-          <div class="nav-group"><?= e($g) ?></div>
+          <?php $mk = ['Lending' => 'lending', 'Collections' => 'collections', 'Cash' => 'cash', 'Administration' => 'admin'][$g] ?? null; ?>
+          <?php if ($mk && !$locked): ?><a class="nav-group nav-mod<?= $page === 'module' && get('m') === $mk ? ' on' : '' ?>" href="<?= e(url('module', ['m' => $mk])) ?>" title="<?= e($g) ?> overview"><?= e($g) ?> <?= icon('chevron', 11) ?></a>
+          <?php else: ?><div class="nav-group"><?= e($g) ?></div><?php endif; ?>
           <?php foreach ($items as [$key, $label]):
               $on = $page === $key || ($page === 'loan' && $key === 'loans') ? ' on' : ''; ?>
             <?php if ($locked): ?><span class="nav-link disabled" title="Choose a new password first"><?= icon(route_icon($key), 18) ?><span><?= e($label) ?></span></span><?php continue; endif; ?>

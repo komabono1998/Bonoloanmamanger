@@ -20,6 +20,7 @@ if (request_is_https()) header('Strict-Transport-Security: max-age=31536000; inc
 // page => [file, permission ('a|b' = any of; null = any signed-in user), menu group, menu label]
 $ROUTES = [
     'dashboard'     => ['dashboard', 'dashboard.view', 'Overview', 'Dashboard'],
+    'module'        => ['module', null, null, null],   // module home pages; each item inside checks its own permission
     'inbox'         => ['inbox', 'loan.approve|payment.reverse|expense.approve|till.reconcile|eod.approve|backup.authorize', 'Overview', 'My Approvals'],
     'compliance'    => ['compliance', 'compliance.view', 'Overview', 'Branch Compliance'],
     'clients'       => ['clients', 'client.view', 'Lending', 'Clients'],

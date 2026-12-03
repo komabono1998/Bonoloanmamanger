@@ -11,6 +11,11 @@ final class ReportRun
     public const FORMATS = ['pdf' => ['PDF', 'file'], 'xlsx' => ['Excel (.xlsx)', 'bar'], 'xls' => ['Excel 97-2003 (.xls)', 'bar'], 'csv' => ['CSV', 'layers'], 'doc' => ['Word', 'clipboard'], 'json' => ['JSON (data)', 'hash']];
     private const AMOUNT_COLS = ['total_out', 'amount', 'approved_principal', 'principal_out', 'total', 'net_amount', 'amount_requested', 'principal', 'balance'];
 
+    /** Text columns a report may be grouped by (with a subtotal for each group). */
+    public const GROUPABLE = ['branch' => 'Branch', 'officer' => 'Loan officer', 'cashier' => 'Cashier', 'method' => 'Payment channel', 'product' => 'Loan product', 'status' => 'Status', 'bucket' => 'Days past due', 'type' => 'Type', 'approver' => 'Approver'];
+    /** The sign-off lines at the foot of every report. */
+    public const SIGNOFF = ['Prepared by', 'Checked by', 'Approved by'];
+
     public static function presetRange(string $p, string $asOf): ?array
     {
         $t = strtotime($asOf);
@@ -39,7 +44,7 @@ final class ReportRun
         $days = max(1, setting_int('report_default_days'));
         $p = ['from' => date('Y-m-d', strtotime("-$days days", strtotime($asOf))), 'to' => $asOf, 'preset' => '',
             'branch' => (int)$g('branch'), 'officer' => (int)$g('officer'), 'cashier' => (int)$g('cashier'), 'method' => $g('method'), 'client' => (int)$g('client'),
-            'loan' => $g('loan'), 'product' => (int)$g('product'), 'days' => (int)$g('days'), 'status' => $g('status'), 'view' => $g('view'), 'type' => in_array($g('type'), ['daily', 'weekly', 'monthly'], true) ? $g('type') : '', 'q' => $g('q'), 'min' => $g('min'), 'max' => $g('max')];
+            'loan' => $g('loan'), 'product' => (int)$g('product'), 'days' => (int)$g('days'), 'status' => $g('status'), 'view' => $g('view'), 'type' => in_array($g('type'), ['daily', 'weekly', 'monthly'], true) ? $g('type') : '', 'q' => $g('q'), 'min' => $g('min'), 'max' => $g('max'), 'group' => isset(self::GROUPABLE[$g('group')]) ? $g('group') : ''];
         if (is_date($g('from'))) $p['from'] = $g('from');
         if (is_date($g('to'))) $p['to'] = $g('to');
         if (isset(self::PRESETS[$g('preset')]) && ($r = self::presetRange($g('preset'), $asOf))) { [$p['from'], $p['to']] = $r; $p['preset'] = $g('preset'); }
@@ -51,7 +56,7 @@ final class ReportRun
     public static function query(array $p, bool $periodic = true): array
     {
         $o = [];
-        foreach (['branch', 'officer', 'cashier', 'method', 'client', 'loan', 'product', 'days', 'status', 'view', 'type', 'q', 'min', 'max'] as $k) if ($p[$k] !== '' && $p[$k] !== 0) $o[$k] = $p[$k];
+        foreach (['branch', 'officer', 'cashier', 'method', 'client', 'loan', 'product', 'days', 'status', 'view', 'type', 'q', 'min', 'max', 'group'] as $k) if ($p[$k] !== '' && $p[$k] !== 0) $o[$k] = $p[$k];
         if ($periodic) { $o['from'] = $p['from']; $o['to'] = $p['to']; if ($p['preset']) $o['preset'] = $p['preset']; }
         return $o;
     }
@@ -106,6 +111,16 @@ final class ReportRun
         if ($amountCol && $p['max'] !== '') { $hi = (float)str_replace(',', '', $p['max']); $m[] = fn($r) => (float)($r[$amountCol] ?? 0) <= $hi; }
         if ($p['q'] !== '') { $needle = mb_strtolower($p['q']); $m[] = function ($r) use ($needle) { foreach ($r as $v) if (is_scalar($v) && str_contains(mb_strtolower((string)$v), $needle)) return true; return false; }; }
         if ($m) $rows = array_values(array_filter($rows, function ($r) use ($m) { foreach ($m as $f) if (!$f($r)) return false; return true; }));
+        $groups = [];
+        foreach (self::GROUPABLE as $k => $label) {
+            if (isset($cols[$k]) && $total > 0 && !(is_array($cols[$k]) && !is_string($cols[$k][1] ?? 'text')) && !in_array($fmt($k), ['money', 'num'], true)) $groups[$k] = $label;
+        }
+        $applicable['group'] = $groups;
+        $g = (string)($p['group'] ?? '');
+        if ($g !== '' && isset($groups[$g])) {
+            usort($rows, fn($a, $b) => strnatcasecmp((string)($a[$g] ?? ''), (string)($b[$g] ?? '')));   // stable: the report's own order is kept inside each group
+            $rep['group'] = $g;
+        }
         $rep['rows'] = $rows;
         return ['rep' => $rep, 'total' => $total, 'shown' => count($rows), 'applicable' => $applicable];
     }
@@ -140,6 +155,7 @@ final class ReportRun
         if ($p['min'] !== '') $o['Amount from'] = $p['min'];
         if ($p['max'] !== '') $o['Amount to'] = $p['max'];
         if ($p['q'] !== '') $o['Text'] = '"' . $p['q'] . '"';
+        if (($p['group'] ?? '') !== '') $o['Grouped by'] = self::GROUPABLE[$p['group']];
         return $o;
     }
 
@@ -176,7 +192,31 @@ final class ReportRun
                 $first = false;
             }
         }
-        return ['head' => $head, 'keys' => $keys, 'fmt' => $fmt, 'rows' => $rows, 'totals' => $tot];
+        // the printed layout: rows, with a heading and a subtotal around each group when the report is grouped
+        $layout = [];
+        $g = $rep['group'] ?? '';
+        if ($g !== '' && $rows) {
+            $chunks = [];
+            foreach ($rep['rows'] as $i => $r) $chunks[self::groupName($r[$g] ?? '')][] = $rows[$i];
+            foreach ($chunks as $name => $chunk) {
+                $layout[] = ['group', [$name . ' (' . count($chunk) . ')']];
+                foreach ($chunk as $line) $layout[] = ['row', $line];
+                if ($rep['totals']) {
+                    $subRow = [];
+                    foreach ($keys as $i => $k) $subRow[] = in_array($k, $rep['totals'], true) ? array_sum(array_map(fn($r) => (float)($r[$i] ?? 0), $chunk)) : ($i === 0 ? 'Subtotal' : null);
+                    $layout[] = ['sub', $subRow];
+                }
+            }
+            if ($tot && $tot[0] === 'Total') $tot[0] = 'Grand total';
+        } else {
+            foreach ($rows as $line) $layout[] = ['row', $line];
+        }
+        return ['head' => $head, 'keys' => $keys, 'fmt' => $fmt, 'rows' => $rows, 'totals' => $tot, 'layout' => $layout];
+    }
+
+    public static function groupName($v): string
+    {
+        return (string)$v === '' ? 'Not stated' : (string)$v;
     }
 
     private static function display($v, string $fmt): string
@@ -190,13 +230,20 @@ final class ReportRun
         $t = self::table($run['rep']); $nc = max(1, count($t['head']));
         $pdf = new SimplePdf($nc > 5);
         $mx = 36; $avail = $pdf->w - 2 * $mx; $size = 7.5; $pad = 7; $rowH = 13.5; $thH = 17;
-        $cells = []; foreach ($t['rows'] as $r) { $line = []; foreach ($r as $i => $v) $line[] = self::display($v, $t['fmt'][$i]); $cells[] = $line; }
-        if ($t['totals']) { $line = []; foreach ($t['totals'] as $i => $v) $line[] = $v === null ? '' : (is_numeric($v) ? number_format((float)$v) : (string)$v); $cells[] = $line; }
+        $cells = []; $kind = [];
+        $sum_ = fn(array $r) => array_map(fn($v) => $v === null ? '' : (is_numeric($v) ? number_format((float)$v) : (string)$v), $r);
+        foreach ($t['layout'] as [$type, $r]) {
+            $kind[] = $type;
+            if ($type === 'group') $cells[] = [$r[0]];
+            elseif ($type === 'sub') $cells[] = $sum_($r);
+            else { $line = []; foreach ($r as $i => $v) $line[] = self::display($v, $t['fmt'][$i]); $cells[] = $line; }
+        }
+        if ($t['totals']) { $kind[] = 'total'; $cells[] = $sum_($t['totals']); }
         $nat = [];
         foreach ($t['head'] as $i => $h) {
             $w = SimplePdf::width(mb_strtoupper($h), 6.8, true) + 4;
             $lastRow = count($cells) - 1;
-            foreach ($cells as $ri => $r) { if ($ri >= 150 && $ri !== $lastRow) continue; $w = max($w, SimplePdf::width($r[$i] ?? '', $size, $t['totals'] && $ri === $lastRow)); }
+            foreach ($cells as $ri => $r) { if (($ri >= 150 && $ri !== $lastRow) || $kind[$ri] === 'group') continue; $w = max($w, SimplePdf::width($r[$i] ?? '', $size, $kind[$ri] !== 'row')); }
             $nat[$i] = min(230, $w + $pad * 2);
         }
         $sum = array_sum($nat); $cw = $nat;
@@ -211,8 +258,13 @@ final class ReportRun
         $cap1 = max(1, (int)floor(($y1 - $thH - $bottom) / $rowH)); $cap2 = max(1, (int)floor(($y2 - $thH - $bottom) / $rowH));
         $pages = []; $i = 0; $n = count($cells);
         while ($i < $n || !$pages) { $cap = $pages ? $cap2 : $cap1; $pages[] = [$i, min($n, $i + $cap)]; $i += $cap; if ($i >= $n) break; }
+        // the sign-off lines need room under the last row; give them their own page if there is none
+        $signH = 46;
+        [$la, $lb] = $pages[count($pages) - 1];
+        $lastTop = count($pages) === 1 ? $y1 : $y2;
+        $signOwnPage = $lastTop - $thH - ($lb - $la) * $rowH - $signH < $bottom;
+        if ($signOwnPage) $pages[] = [$n, $n];
         $totalPages = count($pages);
-        $hasTotals = (bool)$t['totals'];
         foreach ($pages as $pi => [$a, $b]) {
             $pdf->addPage();
             if ($pi === 0) {
@@ -240,6 +292,7 @@ final class ReportRun
                 $pdf->text($mx, $pdf->h - 58, $def['title'] . ' (continued)', 9, false, [90, 98, 115]); $top = $y2;
             }
             // table header
+            if (!($signOwnPage && $pi === $totalPages - 1)) {
             $pdf->rect($mx, $top - $thH + 4, $avail, $thH, $bc);
             $x = $mx;
             foreach ($t['head'] as $c => $h) {
@@ -247,10 +300,17 @@ final class ReportRun
                 $pdf->text($right ? $x + $cw[$c] - $pad : $x + $pad, $top - $thH + 9.5, $pdf->fit(strtoupper($h), 6.8, $cw[$c] - 2 * $pad, true), 6.8, true, [255, 255, 255], $right ? 'R' : 'L');
                 $x += $cw[$c];
             }
-            $y = $top - $thH;
+            }
+            $y = $signOwnPage && $pi === $totalPages - 1 ? $top : $top - $thH;
             for ($r = $a; $r < $b; $r++) {
-                $isTot = $hasTotals && $r === $n - 1;
-                if ($isTot) $pdf->rect($mx, $y - $rowH + 4, $avail, $rowH, [235, 238, 244]);
+                if ($kind[$r] === 'group') {
+                    $pdf->rect($mx, $y - $rowH + 4, $avail, $rowH, [224, 229, 238]);
+                    $pdf->text($mx + $pad, $y - $rowH + 8, $pdf->fit($cells[$r][0], $size, $avail - 2 * $pad, true), $size, true, $bc);
+                    $y -= $rowH;
+                    continue;
+                }
+                $isTot = $kind[$r] === 'total' || $kind[$r] === 'sub';
+                if ($isTot) $pdf->rect($mx, $y - $rowH + 4, $avail, $rowH, $kind[$r] === 'total' ? [214, 220, 232] : [238, 241, 246]);
                 elseif (($r - $a) % 2 === 1) $pdf->rect($mx, $y - $rowH + 4, $avail, $rowH, [246, 247, 250]);
                 $x = $mx;
                 foreach ($cells[$r] as $c => $v) {
@@ -260,7 +320,15 @@ final class ReportRun
                 }
                 $y -= $rowH;
             }
-            if (!$cells) $pdf->text($mx + $pad, $y - 10, 'No data for these filters.', 8, false, [90, 98, 115]);
+            if (!$cells) { $pdf->text($mx + $pad, $y - 10, 'No data for these filters.', 8, false, [90, 98, 115]); $y -= $rowH; }
+            if ($pi === $totalPages - 1) {
+                $slot = $avail / count(self::SIGNOFF); $sy = $y - 34;
+                foreach (self::SIGNOFF as $si => $label) {
+                    $sx = $mx + $slot * $si;
+                    $pdf->line($sx, $sy, $sx + $slot - 24, $sy);
+                    $pdf->text($sx, $sy - 10, $label . ($si === 0 ? ': ' . user()['full_name'] : ''), 7.5, false, [80, 88, 105]);
+                }
+            }
             $pdf->line($mx, 34, $pdf->w - $mx, 34);
             $pdf->rect($mx, 34, $avail, 1.2, $bc);
             $pdf->text($mx, 22, 'Generated ' . fmt_dt(now()) . ' by ' . user()['full_name'] . ' (' . user()['role'] . ') · ' . business_name() . ' · ' . implode(' · ', array_slice($orgL, 1, 1)), 7, false, [110, 118, 135]);
@@ -280,7 +348,10 @@ final class ReportRun
         $lines = self::withOrg($lines);
         $t = self::table($run['rep']);
         $numeric = []; foreach ($t['fmt'] as $i => $f) $numeric[$i] = in_array($f, ['money', 'num'], true);
-        return Xlsx::build($def['id'], $lines, $t['head'], $t['rows'], $numeric, $t['totals'], brand()['color'], brand_logo_file());
+        $body = []; $styles = [];
+        foreach ($t['layout'] as $i => [$type, $r]) { $body[] = $r; if ($type !== 'row') $styles[$i] = $type; }
+        $after = ['', implode('          ', array_map(fn($l) => $l . ': ____________________', self::SIGNOFF))];
+        return Xlsx::build($def['id'], $lines, $t['head'], $body, $numeric, $t['totals'], brand()['color'], brand_logo_file(), $styles, $after);
     }
 
     /** Classic .xls: an Excel-readable table with the letterhead and theme colour (opens in every Excel version and LibreOffice). */
@@ -294,8 +365,14 @@ final class ReportRun
         $h .= '<tr><td></td></tr><tr>';
         foreach ($t['head'] as $c2) $h .= '<th>' . e($c2) . '</th>';
         $h .= '</tr>';
-        foreach ($t['rows'] as $r) { $h .= '<tr>'; foreach ($r as $i => $v) { $num = in_array($t['fmt'][$i], ['money', 'num'], true) && is_numeric($v); $h .= '<td' . ($num ? ' class="n" x:num="' . e((string)$v) . '"' : '') . '>' . e($num ? (string)$v : self::display($v, $t['fmt'][$i])) . '</td>'; } $h .= '</tr>'; }
+        foreach ($t['layout'] as [$type, $r]) {
+            if ($type === 'group') { $h .= '<tr><td colspan="' . max(1, count($t['head'])) . '" style="font-weight:bold;background:#e0e5ee">' . e($r[0]) . '</td></tr>'; continue; }
+            $h .= '<tr>';
+            foreach ($r as $i => $v) { $num = in_array($t['fmt'][$i], ['money', 'num'], true) && is_numeric($v); $h .= '<td' . ($num ? ' class="n" x:num="' . e((string)$v) . '"' : '') . ($type === 'sub' ? ' style="font-weight:bold"' : '') . '>' . e($num ? (string)$v : ($type === 'sub' ? (string)$v : self::display($v, $t['fmt'][$i]))) . '</td>'; }
+            $h .= '</tr>';
+        }
         if ($t['totals']) { $h .= '<tr>'; foreach ($t['totals'] as $v) $h .= '<td style="font-weight:bold">' . e($v === null ? '' : (string)$v) . '</td>'; $h .= '</tr>'; }
+        $h .= '<tr><td></td></tr><tr><td colspan="' . max(1, count($t['head'])) . '">' . e(implode('          ', array_map(fn($l) => $l . ': ____________________', self::SIGNOFF))) . '</td></tr>';
         return $h . '</table></body></html>';
     }
 
@@ -331,9 +408,17 @@ final class ReportRun
         $h .= '<br><table><thead><tr>';
         foreach ($t['head'] as $c2) $h .= '<th>' . e($c2) . '</th>';
         $h .= '</tr></thead><tbody>';
-        foreach ($t['rows'] as $r) { $h .= '<tr>'; foreach ($r as $i => $v) $h .= '<td' . (in_array($t['fmt'][$i], ['money', 'num'], true) ? ' class="r"' : '') . '>' . e(self::display($v, $t['fmt'][$i])) . '</td>'; $h .= '</tr>'; }
-        if ($t['totals']) { $h .= '<tr>'; foreach ($t['totals'] as $v) $h .= '<td class="r"><b>' . e($v === null ? '' : (is_numeric($v) ? number_format((float)$v) : (string)$v)) . '</b></td>'; $h .= '</tr>'; }
-        return $h . '</tbody></table></body></html>';
+        $bold = fn($v) => '<b>' . e($v === null ? '' : (is_numeric($v) ? number_format((float)$v) : (string)$v)) . '</b>';
+        foreach ($t['layout'] as [$type, $r]) {
+            if ($type === 'group') { $h .= '<tr><td colspan="' . max(1, count($t['head'])) . '" style="background:#e0e5ee"><b>' . e($r[0]) . '</b></td></tr>'; continue; }
+            $h .= '<tr>';
+            foreach ($r as $i => $v) $h .= '<td' . (in_array($t['fmt'][$i], ['money', 'num'], true) ? ' class="r"' : '') . '>' . ($type === 'sub' ? $bold($v) : e(self::display($v, $t['fmt'][$i]))) . '</td>';
+            $h .= '</tr>';
+        }
+        if ($t['totals']) { $h .= '<tr>'; foreach ($t['totals'] as $v) $h .= '<td class="r">' . $bold($v) . '</td>'; $h .= '</tr>'; }
+        $h .= '</tbody></table><br><br><table class="org"><tr>';
+        foreach (self::SIGNOFF as $i => $label) $h .= '<td style="padding-right:24px">______________________<br>' . e($label . ($i === 0 ? ': ' . user()['full_name'] : '')) . '</td>';
+        return $h . '</tr></table></body></html>';
     }
 
     public static function json(array $def, array $p, array $run, array $lines): string

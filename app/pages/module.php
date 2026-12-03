@@ -1,0 +1,93 @@
+<?php
+/**
+ * Module home pages (Lending, Collections, Cash & Accounting, Administration): the key figures, the main actions, every screen of the
+ * module and its reports in one place. Nothing here grants access: each item shows only when the user may already open it.
+ */
+global $ROUTES;
+
+$MODULES = [
+    'lending' => ['title' => 'Lending', 'group' => 'Lending', 'intro' => 'Clients, applications, assessment, approval and disbursement.', 'reports' => ['C', 'B', 'A', 'I'],
+        'actions' => [['clients', ['a' => 'new'], 'New client', 'user-plus', 'client.manage'], ['loans', ['a' => 'new'], 'New loan application', 'clipboard', 'loan.create'], ['approvals', [], 'Approve loans', 'check', 'loan.approve'], ['disbursements', [], 'Disburse', 'dollar', 'loan.disburse|loan.disburse.authorize']],
+        'figures' => 'loan.view|client.view',
+        'about' => ['clients' => 'Register and find borrowers', 'loans' => 'All applications and their progress', 'assessment' => 'Capacity, history and recommendation', 'approvals' => 'Decide applications within your limit', 'disbursements' => 'Release approved loans', 'securities' => 'Collateral held against loans']],
+    'collections' => ['title' => 'Collections', 'group' => 'Collections', 'intro' => 'Repayments, receipts, the portfolio and arrears follow-up.', 'reports' => ['D', 'E', 'J'],
+        'actions' => [['payments', [], 'Receive payment', 'card', 'payment.record'], ['arrears', [], 'Follow up arrears', 'alert', 'portfolio.view'], ['schedules', [], 'Repayment schedules', 'calendar', 'loan.view']],
+        'figures' => 'payment.view|portfolio.view',
+        'about' => ['schedules' => 'What is due, and when', 'payments' => 'Take and review repayments', 'receipts' => 'Find and reprint receipts', 'portfolio' => 'Outstanding loans and their quality', 'arrears' => 'Overdue loans, promises and recovery']],
+    'cash' => ['title' => 'Cash & Accounting', 'group' => 'Cash', 'intro' => 'Tills, expenses, bank and mobile money, End of Day and the general ledger.', 'reports' => ['F', 'G'],
+        'actions' => [['till', [], 'Open / use till', 'clock', 'till.use'], ['cashbook', [], 'Record expense', 'layers', 'expense.create'], ['eod', [], 'End of Day', 'calendar', 'eod.view'], ['ledger', [], 'General ledger', 'clipboard', 'gl.view']],
+        'figures' => 'till.reconcile|gl.view|expense.view',
+        'about' => ['till' => 'Cashier sessions, counts and handover', 'cashbook' => 'Expenses, income and the daily cashbook', 'eod' => 'Close the business day', 'ledger' => 'Trial balance and financial statements', 'channels' => 'Bank and mobile money accounts', 'bankrecon' => 'Match statements to the books']],
+    'admin' => ['title' => 'Administration', 'group' => 'Administration', 'intro' => 'Set up the organisation, its people and rules, and look after the system.', 'reports' => ['H', 'K', 'L'],
+        'actions' => [['users', ['a' => 'new'], 'New user', 'users', 'user.manage'], ['branches', ['a' => 'new'], 'New branch', 'building', 'branch.manage'], ['start', [], 'Setup guide', 'clipboard', 'settings.manage'], ['backup', [], 'Back up', 'database', 'backup.manage|backup.request']],
+        'figures' => '',
+        'about' => ['start' => 'What is left to set up', 'users' => 'Staff accounts and sign-in', 'roles' => 'What each role may do', 'approvalrights' => 'Approval levels and limits', 'process' => 'Who does each loan step', 'branches' => 'Offices and their teams', 'products' => 'Loan products, fees and terms', 'settings' => 'Institution profile and policy', 'audit' => 'Who did what, and when', 'backup' => 'Back up and recover data']],
+];
+
+$key = (string)get('m');
+must(isset($MODULES[$key]), 'That module does not exist.');
+$m = $MODULES[$key];
+$title = $m['title'];
+
+$screens = [];
+foreach ($ROUTES as $rk => [$f, $perm, $group, $label]) {
+    if ($group !== $m['group'] || ($perm && !can_any($perm))) continue;
+    if ($rk === 'organisations' && tenant()) continue;
+    $screens[$rk] = $label;
+}
+$mineReports = array_values(array_filter(ReportCatalog::mine(), fn($r) => in_array($r['cat'], $m['reports'], true)));
+must($screens || $mineReports, 'You do not have access to anything in this module.');
+
+page_head($m['title'], '', $m['intro']);
+
+$actions = array_values(array_filter($m['actions'], fn($a) => can_any($a[4])));
+if ($actions) echo '<div class="mod-actions">' . quick_actions($actions) . '</div>';
+
+// ---- key figures, inside the user's branch and portfolio scope
+if ($m['figures'] !== '' && can_any($m['figures'])) {
+    try {
+        $k = DashOverview::kpis(null, array_keys(DashOverview::CASH_TYPES));
+        $money = fn($v) => num((int)$v);
+        $tiles = '';
+        if ($key === 'lending') {
+            $tiles = kpi('Clients', num($k['clients']), '+' . num($k['new_clients_month']) . ' this month')
+                . kpi('Awaiting a decision', num($k['awaiting']), 'submitted or under review', $k['awaiting'] ? 'warn' : '')
+                . kpi('Active loans', num($k['active_loans']), num($k['borrowers']) . ' borrowers')
+                . kpi('Disbursed this month', $money($k['disbursed_month']), setting('currency'));
+        } elseif ($key === 'collections') {
+            $tiles = kpi('Due today', $money($k['due_today_amount']), num($k['due_today']) . ' loan(s)')
+                . (isset($k['collections_month']) ? kpi('Collected this month', $money($k['collections_month']), setting('currency')) : '')
+                . kpi('Principal outstanding', $money($k['outstanding']), num($k['active_loans']) . ' active loans')
+                . kpi('Overdue', $money($k['overdue_owed']), num($k['overdue_n']) . ' loan(s) · PAR 30 ' . $k['par30'] . '%', $k['overdue_n'] ? 'bad' : '');
+        } elseif ($key === 'cash' && isset($k['cash'])) {
+            foreach (DashOverview::CASH_TYPES as $ct => $cl) $tiles .= kpi($cl, $money($k['cash'][$ct] ?? 0), setting('currency'));
+        }
+        if ($tiles !== '') echo '<div class="kpis mod-kpis">' . $tiles . '</div>';
+    } catch (Throwable $e) {
+        error_log((string)$e);
+        echo '<div class="notice">The key figures could not be worked out just now.</div>';
+    }
+}
+
+if ($screens) {
+    echo '<h3 class="mod-h">Screens</h3><div class="mod-grid">';
+    foreach ($screens as $rk => $label) {
+        echo '<a class="mod-card" href="' . e(url($rk)) . '"><span class="mod-ic">' . icon(route_icon($rk), 20) . '</span><span><b>' . e($label) . '</b><small>' . e($m['about'][$rk] ?? '') . '</small></span></a>';
+    }
+    echo '</div>';
+}
+
+if ($mineReports) {
+    $order = array_flip($m['reports']);
+    usort($mineReports, fn($a, $b) => [$order[$a['cat']], $a['id']] <=> [$order[$b['cat']], $b['id']]);
+    echo '<h3 class="mod-h">Reports</h3>';
+    $byCat = [];
+    foreach ($mineReports as $r) $byCat[$r['cat']][] = $r;
+    foreach ($byCat as $cat => $list) {
+        echo '<details class="card mod-reports"' . ($cat === array_key_first($byCat) ? ' open' : '') . '><summary><b>' . e(ReportCatalog::CATEGORIES[$cat][0]) . '</b> <span class="muted">' . count($list) . '</span></summary><div class="rep-list">';
+        foreach ($list as $r) {
+            echo '<a class="rep-item" href="' . e(url('reports', ['r' => $r['id']])) . '"><span class="rep-id">' . e($r['id']) . '</span><span class="rep-body"><b>' . e($r['title']) . '</b><small>' . e($r['info']) . '</small></span><span class="rep-go">' . icon('chevron', 16) . '</span></a>';
+        }
+        echo '</div></details>';
+    }
+}
