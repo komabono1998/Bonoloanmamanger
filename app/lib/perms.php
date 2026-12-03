@@ -157,3 +157,39 @@ function report_allowed(string $id): bool
 {
     return isset(ReportCatalog::mine()[strtoupper($id)]);
 }
+
+/**
+ * Which modules a role is shown. A module appears only for people whose role does that module's WORK (a view-only right is not enough),
+ * so the super administrator, who holds every right, is the one who sees everything. This is about what is displayed: what a person
+ * may actually open is still decided by the permission on each screen.
+ */
+const MODULE_DUTIES = [
+    'Lending' => 'client.manage|loan.create|loan.assess|loan.approve|loan.disburse|loan.disburse.authorize',
+    'Collections' => 'payment.record|payment.reverse|portfolio.view',
+    'Cash' => 'till.use|till.reconcile|expense.create|expense.approve|gl.view|eod.approve',
+    'Reports' => 'report.view',
+    'Administration' => 'user.manage|settings.manage|branch.manage|system.health',
+];
+
+/** The standard rule for a set of permissions, before any choice by the administrator. */
+function module_default(array $perms, string $group): bool
+{
+    return !isset(MODULE_DUTIES[$group]) || (bool)array_intersect(explode('|', MODULE_DUTIES[$group]), $perms);
+}
+
+/** The administrator's choices (Administration > Module access): role => [modules shown]. Roles not listed follow the standard rule. */
+function module_config(): array
+{
+    $c = json_decode(setting('role_modules'), true);
+    return is_array($c) ? $c : [];
+}
+
+function module_open(string $group): bool
+{
+    if (!isset(MODULE_DUTIES[$group])) return true;
+    $role = (string)(user()['role'] ?? '');
+    if ($role === 'System Administrator') return true;   // the super administrator always sees everything
+    $cfg = module_config();
+    if (isset($cfg[$role]) && is_array($cfg[$role])) return in_array($group, $cfg[$role], true);
+    return can_any(MODULE_DUTIES[$group]);
+}

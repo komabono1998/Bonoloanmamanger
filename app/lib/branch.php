@@ -117,8 +117,9 @@ function portfolio_restricted(): bool
 {
     static $c = [];
     $u = (int)(uid() ?? 0);
-    if (!isset($c[$u])) $c[$u] = $u > 0 && can('loan.create') && !can('portfolio.all');
-    return $c[$u];
+    $k = tenant_slug() . ':' . $u;
+    if (!isset($c[$k])) $c[$k] = $u > 0 && can('loan.create') && !can('portfolio.all');
+    return $c[$k];
 }
 
 function loan_scope(string $alias = 'l'): string

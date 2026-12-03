@@ -9,11 +9,24 @@ final class Backup
 
     public static function dir(): string
     {
-        $d = env('BACKUP_DIR') ?: setting('backup_dir') ?: 'storage/backups';
+        $d = env('BACKUP_DIR') ?: self::serverFolder('backup_dir') ?: 'storage/backups';
         $abs = preg_match('~^([A-Za-z]:[\\\\/]|/)~', $d) ? $d : BASE_PATH . '/' . $d;
         $abs .= tenant_dir_suffix();
         if (!is_dir($abs)) @mkdir($abs, 0775, true);
         return rtrim(str_replace('\\', '/', $abs), '/');
+    }
+
+    /** A folder on the server. It is the platform's choice (the main organisation's setting): an organisation can never point the server somewhere else. */
+    private static function serverFolder(string $key): string
+    {
+        return trim((string)(tenant() ? in_primary(fn() => setting($key)) : setting($key)));
+    }
+
+    /** Where verified backups are also copied: the platform's second location, with a folder of its own for each organisation ('' = none). */
+    public static function copyDir(): string
+    {
+        $d = self::serverFolder('backup_copy_dir');
+        return $d === '' ? '' : rtrim($d, '/\\') . tenant_dir_suffix();
     }
 
     /** Locate a PostgreSQL client tool (pg_dump / pg_restore). */
@@ -110,7 +123,7 @@ final class Backup
     /** Copy a verified backup (and its documents archive) to the second location, when one is configured. Returns a short status text. */
     private static function copyOut(string $name): string
     {
-        $dir = trim((string)setting('backup_copy_dir'));
+        $dir = self::copyDir();
         if ($dir === '') return '';
         try {
             if (!is_dir($dir) && !@mkdir($dir, 0775, true)) return 'second copy NOT made: the folder ' . $dir . ' cannot be created';
@@ -246,8 +259,8 @@ final class Backup
             'last_weekly' => val("SELECT MAX(at) FROM backup_history WHERE status = 'Success' AND type = 'Weekly'"),
             'last_verified' => val("SELECT MAX(at) FROM audit_logs WHERE action = 'Backup verified'"),
             'last_tested' => val("SELECT MAX(at) FROM audit_logs WHERE action = 'Backup restore tested'"),
-            'separate_copy' => trim((string)setting('backup_copy_dir')) !== '',
-            'copy_dir' => trim((string)setting('backup_copy_dir')),
+            'separate_copy' => self::copyDir() !== '',
+            'copy_dir' => tenant() ? 'managed by the system operator' : self::copyDir(),
             'count' => (int)val("SELECT COUNT(*) FROM backup_history WHERE status = 'Success'"),
         ];
     }

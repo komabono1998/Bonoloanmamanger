@@ -16,6 +16,7 @@ function tenant_use(?array $t): void
 {
     $GLOBALS['__tenant'] = $t;
     $GLOBALS['__settings_dirty'] = true;
+    if (function_exists('bd_changed')) bd_changed();
     if (function_exists('branches_changed')) branches_changed();
     if (function_exists('reset_user_caches')) reset_user_caches();
     $GLOBALS['__user'] = null;
@@ -31,6 +32,9 @@ function in_primary(callable $fn)
 }
 
 function tenant_valid_slug(string $s): bool { return preg_match('/^[a-z0-9][a-z0-9-]{2,23}$/', $s) === 1; }
+
+/** Query part that keeps one organisation's cached pictures from being shown for another's on a shared device (same record numbers, different organisation). */
+function tenant_cache_tag(): array { return tenant() ? ['o' => tenant()['slug']] : []; }
 
 /** Subfolder for per-organisation files (uploads, backups). */
 function tenant_dir_suffix(): string { return tenant() ? '/t_' . tenant()['slug'] : ''; }

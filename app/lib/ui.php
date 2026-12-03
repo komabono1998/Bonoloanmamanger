@@ -263,7 +263,7 @@ function save_upload(string $field, string $entityType, int $entityId, string $k
     return $id;
 }
 
-function attachment_url(int $id): string { return url('file', ['id' => $id]); }
+function attachment_url(int $id): string { return url('file', ['id' => $id] + tenant_cache_tag()); }
 
 function photo_img(?int $attId, string $cls = 'avatar'): string
 {
@@ -339,7 +339,7 @@ function icon(string $name, int $size = 18): string
 /** Route key => icon name for the sidebar and quick links. */
 function route_icon(string $key): string
 {
-    return ['dashboard' => 'home', 'inbox' => 'inbox', 'compliance' => 'trend', 'search' => 'search', 'clients' => 'users', 'guarantors' => 'user', 'loans' => 'clipboard', 'assessment' => 'search', 'approvals' => 'check',
+    return ['home' => 'layers', 'moduleaccess' => 'key', 'dashboard' => 'home', 'inbox' => 'inbox', 'compliance' => 'trend', 'search' => 'search', 'clients' => 'users', 'guarantors' => 'user', 'loans' => 'clipboard', 'assessment' => 'search', 'approvals' => 'check',
         'disbursements' => 'dollar', 'securities' => 'shield', 'schedules' => 'calendar', 'payments' => 'card', 'receipts' => 'file', 'portfolio' => 'briefcase', 'arrears' => 'alert', 'till' => 'clock',
         'start' => 'clipboard', 'roles' => 'shield', 'approvalrights' => 'check', 'organisations' => 'building', 'cashbook' => 'layers', 'ledger' => 'clipboard', 'eod' => 'calendar', 'eodsys' => 'calendar', 'reports' => 'bar', 'reportaccess' => 'key', 'locations' => 'building', 'products' => 'clipboard', 'sms' => 'inbox', 'bankrecon' => 'layers', 'channels' => 'card', 'process' => 'users', 'importexport' => 'download', 'audit' => 'eye', 'users' => 'users', 'branches' => 'building', 'settings' => 'settings',
         'backup' => 'database', 'security' => 'lock', 'system' => 'activity', 'account' => 'user', 'mfa' => 'key'][$key] ?? 'file';
@@ -370,7 +370,8 @@ function quick_actions(array $items): string
 /** Latest profile photo attachment per staff user: [user_id => attachment_id]. */
 function user_photo_map(): array
 {
-    static $m = null;
+    static $all = [];
+    $m = &$all[tenant_slug()];
     if ($m === null) {
         $m = [];
         foreach (rows("SELECT entity_id, MAX(id) AS id FROM attachments WHERE entity_type = 'user' AND kind = 'photo' GROUP BY entity_id") as $r) $m[(int)$r['entity_id']] = (int)$r['id'];

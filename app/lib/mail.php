@@ -78,7 +78,7 @@ function send_mail(string $to, string $subject, string $html, string $text = '')
         }
         $user = mail_setting('smtp_user');
         if ($user !== '') {
-            $pass = env('SMTP_PASS') ?: (decrypt_secret(setting('smtp_pass')) ?? '');
+            $pass = (env('SMTP_HOST') && env('SMTP_PASS')) ? env('SMTP_PASS') : (decrypt_secret(setting('smtp_pass')) ?? '');
             smtp_cmd($fp, 'AUTH LOGIN', [334]);
             smtp_cmd($fp, base64_encode($user), [334]);
             smtp_cmd($fp, base64_encode($pass), [235]);

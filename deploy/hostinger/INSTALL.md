@@ -51,7 +51,7 @@ Create a mailbox in hPanel (**Emails > Email Accounts**, e.g. `noreply@your-doma
 Follow `docs/UAT_GUIDE.md` section 1: institution profile (address, phones, logo, colour), branches, users and roles (Administration > Loan Process Roles), lending policy (rates, fees, penalties **only when management confirms**, approval limits, workflow rules), opening balances for safes/banks/mobile money, then **start the business day** for each branch. Add counties/villages missing from the national lists on *Administration > Uganda Locations*.
 
 ### 10b. Scheduled backups (recommended)
-In hPanel > **Advanced > Cron Jobs** add a daily job (for example 02:00) running `php /home/u123456789/domains/your-domain.com/public_html/tools/scheduled_backup.php` (use the real path from File Manager). It backs up the main organisation; every other organisation's backup is made automatically when someone signs in, and each organisation's administrator can see and download theirs under Backup & Recovery.
+In hPanel > **Advanced > Cron Jobs** add a daily job (for example 02:00) running `php /home/u123456789/domains/your-domain.com/public_html/tools/scheduled_backup.php` (use the real path from File Manager). It backs up every organisation, each into its own folder; each organisation's administrator can see and download only their own under Backup & Recovery.
 
 ### 11. Backups (do not skip)
 * The system backs up before End of Day and on a schedule when someone signs in (Backup & Recovery shows them). They are stored in `bono-data/backups` on the **same server**, so also **download** one regularly (weekly at least) to your own computer or cloud drive. Hostinger's own backups (Business plan) are a second layer, not the first.

@@ -19,6 +19,7 @@ if (request_is_https()) header('Strict-Transport-Security: max-age=31536000; inc
 
 // page => [file, permission ('a|b' = any of; null = any signed-in user), menu group, menu label]
 $ROUTES = [
+    'home'          => ['home', null, null, null],           // the module launcher shown after sign-in
     'dashboard'     => ['dashboard', 'dashboard.view', 'Overview', 'Dashboard'],
     'module'        => ['module', null, null, null],   // module home pages; each item inside checks its own permission
     'inbox'         => ['inbox', 'loan.approve|payment.reverse|expense.approve|till.reconcile|eod.approve|backup.authorize', 'Overview', 'My Approvals'],
@@ -42,6 +43,7 @@ $ROUTES = [
     'ledger'        => ['ledger', 'gl.view', 'Cash', 'General Ledger'],
     'reports'       => ['reports', 'report.view', 'Reports', 'Report Centre'],
     'process'       => ['process', 'settings.manage', 'Administration', 'Loan Process Roles'],
+    'moduleaccess'  => ['moduleaccess', 'user.manage', 'Administration', 'Module Access'],
     'reportaccess'  => ['reportaccess', 'user.manage', 'Administration', 'Report Access'],
     'importexport'  => ['importexport', 'import.run|export.run', 'Reports', 'Import / Export'],
     'audit'         => ['audit', 'audit.own|audit.financial|audit.branch|audit.all|audit.technical', 'Administration', 'Audit Trail'],
@@ -96,7 +98,7 @@ if ($page === 'manifest') {   // public: lets a phone install the system to its 
     $b = brand(); $icons = [];
     if (logo_url()) { $icons[] = ['src' => logo_url(), 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any']; }
     else { $icons[] = ['src' => asset('bono-mark.png'), 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any']; }
-    echo json_encode(['name' => $b['name'] . ' - Loan Management', 'short_name' => mb_substr($b['name'], 0, 12), 'start_url' => url('dashboard'), 'scope' => base_url() . '/', 'display' => 'standalone',
+    echo json_encode(['name' => $b['name'] . ' - Loan Management', 'short_name' => mb_substr($b['name'], 0, 12), 'start_url' => url('home'), 'scope' => base_url() . '/', 'display' => 'standalone',
         'background_color' => '#f4f6fa', 'theme_color' => $b['color'], 'icons' => $icons], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     exit;
 }

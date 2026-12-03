@@ -15,7 +15,7 @@ post_action(function () {
     password_history_remember((int)$u['id']);
     q('UPDATE users SET password_hash = ?, password_changed_at = ?, must_change_password = 0 WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), now(), uid()]);
     audit('Password changed', 'Security', 'user', uid());
-    return ['Password changed.', url('dashboard')];
+    return ['Password changed.', url('home')];
 });
 $u = row('SELECT * FROM users WHERE id = ?', [uid()]);
 page_head('My account & security');

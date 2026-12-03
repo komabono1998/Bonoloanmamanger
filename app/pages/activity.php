@@ -15,9 +15,9 @@ $failed = (int)val('SELECT COUNT(*) FROM login_events WHERE success = 0 AND at >
 $actions = (int)val('SELECT COUNT(*) FROM audit_logs WHERE at >= ?', [$since]);
 $locked = (int)val("SELECT COUNT(*) FROM users WHERE locked_until IS NOT NULL AND locked_until > ?", [now()]);
 $log = BASE_PATH . '/storage/logs/php-error.log';
-$errs = is_file($log) ? count(array_filter(array_slice(file($log, FILE_IGNORE_NEW_LINES) ?: [], -500), fn($l) => str_contains($l, 'PHP ') && str_contains($l, date('d-M-Y')))) : 0;
+$errs = !tenant() && is_file($log) ? count(array_filter(array_slice(file($log, FILE_IGNORE_NEW_LINES) ?: [], -500), fn($l) => str_contains($l, 'PHP ') && str_contains($l, date('d-M-Y')))) : 0;
 echo '<div class="kpis">' . kpi('Active in the last 15 min', num($active), 'people doing something', 'info') . kpi('Sign-ins', num($signins), '', 'ok') . kpi('Failed sign-ins', num($failed), '', $failed > 10 ? 'bad' : ($failed ? 'warn' : 'ok'))
-    . kpi('Actions recorded', num($actions)) . kpi('Accounts locked now', num($locked), '', $locked ? 'warn' : 'ok') . kpi('Technical errors today', num($errs), '', $errs ? 'bad' : 'ok') . '</div>';
+    . kpi('Actions recorded', num($actions)) . kpi('Accounts locked now', num($locked), '', $locked ? 'warn' : 'ok') . (tenant() ? '' : kpi('Technical errors today', num($errs), '', $errs ? 'bad' : 'ok')) . '</div>';
 
 $mods = rows('SELECT module, COUNT(*) AS n FROM audit_logs WHERE at >= ? GROUP BY module ORDER BY n DESC LIMIT 10', [$since]);
 $users = rows('SELECT COALESCE(username, \'system\') AS username, COUNT(*) AS n, MAX(at) AS last FROM audit_logs WHERE at >= ? GROUP BY username ORDER BY n DESC LIMIT 10', [$since]);

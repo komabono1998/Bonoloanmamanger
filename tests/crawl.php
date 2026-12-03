@@ -59,7 +59,7 @@ foreach ($accounts as $acc) {
         if (str_contains($r['body'], 'One step before you start')) { $problems[] = "$who: could not complete the forced password change"; continue; }
     }
     if (str_contains($r['url'], 'p=mfa')) { echo "$who: multi-factor enrolment required - skipped\n"; continue; }
-    $postForms = []; $seen = []; $queue = [[$base . '/index.php?p=dashboard', 0, 'start']]; $n = 0; $forms = 0;
+    $postForms = []; $seen = []; $queue = [[$base . '/index.php?p=home', 0, 'start']]; $n = 0; $forms = 0;
     while ($queue && $n < $max) {
         [$u, $depth, $from] = array_shift($queue);
         parse_str((string)parse_url($u, PHP_URL_QUERY), $q); ksort($q); $key = ($q['p'] ?? '') . '?' . http_build_query($q);

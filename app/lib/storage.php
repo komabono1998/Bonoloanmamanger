@@ -87,6 +87,12 @@ final class Storage
         return ['signature' => hash_hmac('sha256', $toSign, $k), 'signed_headers' => $signed, 'scope' => $scope, 'canonical' => $canonical];
     }
 
+    /** Path of an object inside the bucket: every organisation has its own folder. */
+    public static function objectPath(string $key): string
+    {
+        return (tenant() ? 't_' . tenant()['slug'] . '/' : '') . rawurlencode($key);
+    }
+
     /** @return array{0:int,1:string} HTTP status and body */
     private static function s3(string $method, string $key, string $body = '', array $extra = []): array
     {
@@ -94,7 +100,7 @@ final class Storage
         $bucket = (string)env('S3_BUCKET');
         $region = (string)env('S3_REGION', 'us-east-1');
         $host = parse_url($endpoint, PHP_URL_HOST) . (parse_url($endpoint, PHP_URL_PORT) ? ':' . parse_url($endpoint, PHP_URL_PORT) : '');
-        $uri = '/' . rawurlencode($bucket) . '/' . rawurlencode($key);
+        $uri = '/' . rawurlencode($bucket) . '/' . self::objectPath($key);
         $amz = gmdate('Ymd\THis\Z');
         $hash = hash('sha256', $body);
         $h = ['host' => $host, 'x-amz-content-sha256' => $hash, 'x-amz-date' => $amz];

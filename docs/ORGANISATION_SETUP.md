@@ -4,6 +4,8 @@ Bono gives every organisation its own private space: its own people, offices, ro
 see your data. This guide takes you from "new account" to "ready for the first loan". The **Setup guide** page inside the system (Administration → Setup Guide)
 follows the same steps and ticks each one for you.
 
+**Your data is yours alone.** Each organisation has its own database, users, roles, loan products, settings, uploaded files, backups, e-mail and SMS set-up. Staff of one organisation can never see or open another's records, and a sign-in works only in the organisation it was made in. The people who run the server (the system operator) look after the machine itself: where backup folders are, and the technical error log.
+
 ## 1. Create your organisation (about 3 minutes)
 
 1. Open the sign-in page and choose **Set up a new organisation** (or ask your provider to create it for you).

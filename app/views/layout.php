@@ -26,12 +26,12 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
 <meta name="theme-color" content="<?= e(brand()['color']) ?>">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="manifest" href="<?= e(url('manifest')) ?>">
+<link rel="manifest" href="<?= e(url('manifest', tenant_cache_tag())) ?>">
 <link rel="stylesheet" href="<?= e(asset('style.css')) ?>">
 <script src="<?= e(asset('theme.js')) ?>"></script>
 <style><?= brand_theme_css() ?></style>
 </head>
-<body class="<?= $layout === 'bare' ? 'bare' : 'app' ?>"<?= $layout === 'bare' ? '' : ' data-idle-ms="' . (int)(setting_int('session_timeout_min') * 60000) . '"' ?>>
+<body class="<?= $layout === 'bare' ? 'bare' : 'app' . ($page === 'home' && !($locked ?? false) ? ' launch' : '') ?>"<?= $layout === 'bare' ? '' : ' data-idle-ms="' . (int)(setting_int('session_timeout_min') * 60000) . '"' ?>>
 <?php if ($layout === 'bare'): ?>
   <main class="bare-main">
     <?php foreach ($flashes as [$t, $m]): ?><div class="flash <?= e($t) ?>"><?= e($m) ?></div><?php endforeach; ?>
@@ -56,10 +56,20 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
       <div class="org-chip" title="Staff type this code on the sign-in page"><span>Organisation code</span><b><?= e(org_code()) ?></b><button type="button" class="chip-copy" data-copy="<?= e(org_code()) ?>" aria-label="Copy organisation code"><?= icon('clipboard', 13) ?></button></div>
       <form class="side-search" method="get" action="<?= e(base_url() . '/index.php') ?>" role="search"><input type="hidden" name="p" value="search"><input type="search" name="q" placeholder="Search clients, loans, receipts…" aria-label="Search" autocomplete="off"></form>
       <nav>
+        <?php if (!$locked): ?><a class="nav-link<?= $page === 'home' ? ' on' : '' ?>" href="<?= e(url('home')) ?>"><?= icon('layers', 18) ?><span>All modules</span></a><?php endif; ?>
         <?php
+        // inside a module the menu shows only that module's screens; "All modules" switches
+        $modOf = ['lending' => 'Lending', 'collections' => 'Collections', 'cash' => 'Cash', 'admin' => 'Administration'];
+        $curGroup = $page === 'module' ? ($modOf[(string)get('m')] ?? null) : (in_array($page, ['loan', 'guarantors'], true) ? 'Lending' : ($ROUTES[$page][2] ?? null));
+        // a role that does not run the Administration module still gets its own oversight screens (audit trail, branch settings ...)
+        $groupOf = fn(?string $g) => $g === 'Administration' && !module_open($g) ? 'Oversight' : $g;
+        $curGroup = $groupOf($curGroup);
         $groups = [];
         foreach ($ROUTES as $key => [$f, $perm, $group, $label]) {
+            $group = $groupOf($group);
             if (!$group || ($perm && !can_any($perm))) continue;
+            if ($group !== 'Oversight' && !module_open($group)) continue;
+            if ($curGroup && $group !== $curGroup && !($group === 'Oversight' && $curGroup === 'Overview')) continue;
             if ($key === 'organisations' && tenant()) continue;   // organisations are managed from the main organisation only
             $groups[$group][] = [$key, $label];
         }
@@ -139,7 +149,8 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
     </div>
   </div>
   <?php if (!$locked):
-      $bn = [['dashboard', 'Home', 'home']]; $want = ['clients' => 'Clients', 'loans' => 'Loans', 'payments' => 'Payments', 'till' => 'Till', 'inbox' => 'Approvals', 'reports' => 'Reports', 'users' => 'Users', 'settings' => 'Settings'];
+      $bn = [['home', 'Home', 'home']]; $want = ['clients' => 'Clients', 'loans' => 'Loans', 'payments' => 'Payments', 'till' => 'Till', 'inbox' => 'Approvals', 'reports' => 'Reports', 'users' => 'Users', 'settings' => 'Settings'];
+      if (!empty($curGroup) && $curGroup !== 'Oversight' && module_open($curGroup)) { $want = []; foreach ($ROUTES as $k => $r) if ($r[2] === $curGroup) $want[$k] = explode(' ', str_replace(['Loan ', 'My '], '', (string)$r[3]))[0]; }
       foreach ($want as $k => $lbl) { if (count($bn) >= 4) break; if (isset($ROUTES[$k]) && (!$ROUTES[$k][1] || can_any($ROUTES[$k][1]))) $bn[] = [$k, $lbl, route_icon($k)]; }
   ?>
   <nav class="bottom-nav" aria-label="Main">

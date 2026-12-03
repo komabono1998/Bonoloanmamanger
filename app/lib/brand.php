@@ -7,7 +7,7 @@
 /** Public URL of the institution logo (served without sign-in so it also shows on the login page and print-outs). */
 function logo_url(): ?string
 {
-    return setting('business_logo') !== '' ? url('logo', ['v' => setting('business_logo')]) : null;
+    return setting('business_logo') !== '' ? url('logo', ['v' => setting('business_logo')] + tenant_cache_tag()) : null;
 }
 
 function brand(): array
@@ -41,7 +41,8 @@ function brand_logo_file(): ?array
 {
     static $memo = [];
     $aid = (int)setting('business_logo');
-    if (isset($memo[$aid])) return $memo[$aid] ?: null;
+    $mk = tenant_slug() . ':' . $aid;   // every organisation numbers its own files
+    if (isset($memo[$mk])) return $memo[$mk] ?: null;
     $cache = null;
     $att = $aid ? row('SELECT * FROM attachments WHERE id = ?', [$aid]) : null;
     if ($att && Storage::exists(basename($att['stored_name']))) {
@@ -49,7 +50,7 @@ function brand_logo_file(): ?array
         try { Storage::stream(basename($att['stored_name'])); $bytes = (string)ob_get_clean(); } catch (Throwable $e) { ob_end_clean(); $bytes = ''; }
         if ($bytes !== '') $cache = [$bytes, (string)$att['mime']];
     }
-    $memo[$aid] = $cache ?? 0;
+    $memo[$mk] = $cache ?? 0;
     return $cache;
 }
 

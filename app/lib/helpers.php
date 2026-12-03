@@ -20,9 +20,10 @@ function ugx($n): string
 /** The currency code shown on amounts (Settings -> Institution profile). UGX unless changed. */
 function currency_code(): string
 {
-    static $c = null;
-    if ($c === null || PHP_SAPI === 'cli') { $v = strtoupper(trim((string)setting('currency'))); $c = preg_match('/^[A-Z]{3}$/', $v) ? $v : 'UGX'; }
-    return $c;
+    static $c = [];
+    $k = tenant_slug();
+    if (!isset($c[$k]) || PHP_SAPI === 'cli') { $v = strtoupper(trim((string)setting('currency'))); $c[$k] = preg_match('/^[A-Z]{3}$/', $v) ? $v : 'UGX'; }
+    return $c[$k];
 }
 
 /** The financial year that contains a date: [start, end, label]. It starts on the 1st of the month set in Settings (January by default). */

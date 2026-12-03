@@ -134,7 +134,7 @@ $chk = fn(bool $ok, string $yes, string $no) => '<li>' . ($ok ? '<span class="ic
 echo '<ul class="checklist" style="list-style:none;padding:0;margin:0 0 .6rem">'
     . $chk($rs['age_hours'] !== null && $rs['age_hours'] <= 36, 'A verified backup exists from ' . ($rs['last'] ? fmt_dt($rs['last']['at']) : ''), 'No recent verified backup. Back up now.')
     . $chk((bool)$rs['last_weekly'], 'A weekly backup exists (' . ($rs['last_weekly'] ? fmt_dt($rs['last_weekly']) : '') . ')', 'No weekly backup yet; one is made automatically within a week.')
-    . $chk($rs['separate_copy'], 'Backups are also copied to a separate location: ' . $rs['copy_dir'], 'Backups live only on this server. Set a second location (Settings → Security & recovery) so a server loss cannot take the backups with it.')
+    . $chk($rs['separate_copy'], 'Backups are also copied to a separate location: ' . $rs['copy_dir'], tenant() ? 'Backups live only on this server. Download one regularly, and ask the system operator to set a second location.' : 'Backups live only on this server. Set a second location (Settings → Security & recovery) so a server loss cannot take the backups with it.')
     . $chk((bool)$rs['last_tested'] && strtotime($rs['last_tested']) > time() - 90 * 86400, 'A trial restore was done on ' . ($rs['last_tested'] ? fmt_dt($rs['last_tested']) : ''), 'No trial restore in the last 90 days. Test one below: an untested backup is only a hope.')
     . '</ul>';
 echo '<h3>If the system is lost</h3><ol class="muted" style="margin:.2rem 0 .6rem 1.1rem;padding:0"><li>Stay calm and stop everyone from entering data. Write down the time of the last transaction anyone remembers.</li>'

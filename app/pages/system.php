@@ -22,9 +22,10 @@ echo '<p class="muted">The institution must approve these. Set them under Settin
 echo '<div class="card"><h2>Configuration (no secrets shown)</h2>';
 desc_list(['Environment' => e(env('APP_ENV', 'local')), 'Database engine' => e(db_driver()), 'Storage driver' => e(Storage::driver()), 'HTTPS' => request_is_https() ? 'yes' : 'no',
     'Trusted proxy headers' => env('TRUST_PROXY') === '1' ? 'yes' : 'no', 'PHP' => e(PHP_VERSION), 'Session timeout' => e(setting('session_timeout_min')) . ' min', 'MFA required for' => e(setting('mfa_required_roles')),
-    'Backup folder' => e(Backup::dir()), 'Time zone' => e(date_default_timezone_get())], 3);
+    'Backup folder' => tenant() ? 'managed by the system operator' : e(Backup::dir()), 'Time zone' => e(date_default_timezone_get())], 3);
 echo '</div>';
 
+if (tenant()) return;   // the error log is the server's: it belongs to the system operator, not to one organisation
 $log = BASE_PATH . '/storage/logs/php-error.log';
 echo '<div class="card"><h2>Recent technical errors</h2>';
 if (is_file($log) && filesize($log) > 0) {

@@ -66,6 +66,7 @@ function load_session_user(): void
     $GLOBALS['__user'] = null;
     reset_user_caches();
     if (empty($_SESSION['uid'])) return;
+    if (($_SESSION['tenant'] ?? '') !== tenant_slug()) { $_SESSION = []; return; }   // a session is only valid in the organisation it was created in (checked first: nothing about it is written into another organisation)
     $timeout = max(1, setting_int('session_timeout_min')) * 60;
     if (time() - ($_SESSION['last_activity'] ?? 0) > $timeout) {
         $uname = $_SESSION['uname'] ?? '';
@@ -75,7 +76,6 @@ function load_session_user(): void
         flash('warn', 'You were signed out after a period of inactivity. Please sign in again.');
         return;
     }
-    if (($_SESSION['tenant'] ?? '') !== tenant_slug()) { $_SESSION = []; return; }   // a session is only valid in the organisation it was created in
     $_SESSION['last_activity'] = time();
     $u = row("SELECT * FROM users WHERE id = ? AND status = 'active'", [$_SESSION['uid']]);
     if ($u && (int)($_SESSION['epoch'] ?? 0) !== (int)($u['session_epoch'] ?? 0)) { $_SESSION = []; return; }   // an administrator ended this user's sessions
@@ -129,6 +129,7 @@ function attempt_login(string $username, string $password): string
     }
     if (!empty($u['mfa_enabled'])) {
         $_SESSION['mfa_uid'] = (int)$u['id'];
+        $_SESSION['mfa_tenant'] = tenant_slug();   // the second step is only good in the organisation whose password was checked
         $_SESSION['mfa_started'] = time();
         return 'mfa';
     }
@@ -150,7 +151,7 @@ function register_failed_attempt(array $u, string $why): void
 function verify_mfa_login(string $code): bool
 {
     $id = (int)($_SESSION['mfa_uid'] ?? 0);
-    if (!$id || time() - (int)($_SESSION['mfa_started'] ?? 0) > 300) { unset($_SESSION['mfa_uid']); throw new AppError('The sign-in session expired. Please enter your password again.'); }
+    if (!$id || ($_SESSION['mfa_tenant'] ?? '') !== tenant_slug() || time() - (int)($_SESSION['mfa_started'] ?? 0) > 300) { unset($_SESSION['mfa_uid']); throw new AppError('The sign-in session expired. Please enter your password again.'); }
     $u = row("SELECT * FROM users WHERE id = ? AND status = 'active'", [$id]);
     if (!$u) return false;
     if ($u['locked_until'] && $u['locked_until'] > now()) throw new AppError('This account is temporarily locked after repeated failed attempts. Try again in a few minutes.');
@@ -161,7 +162,7 @@ function verify_mfa_login(string $code): bool
         if ($left !== null) { q('UPDATE users SET mfa_recovery = ? WHERE id = ?', [$left, $id]); audit('MFA recovery code used', 'Security', 'user', (string)$id, null, null, '', '', $id, $u['username']); $ok = true; }
     }
     if (!$ok) { register_failed_attempt($u, 'wrong MFA code'); return false; }
-    unset($_SESSION['mfa_uid'], $_SESSION['mfa_started']);
+    unset($_SESSION['mfa_uid'], $_SESSION['mfa_started'], $_SESSION['mfa_tenant']);
     complete_login($u);
     return true;
 }

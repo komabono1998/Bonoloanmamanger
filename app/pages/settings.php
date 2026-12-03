@@ -99,6 +99,7 @@ $GROUPS = [
         'report_default_days' => ['Default report period (days)', 'number'],
     ]],
 ];
+if (tenant()) unset($GROUPS['security'][2]['backup_dir'], $GROUPS['security'][2]['backup_copy_dir']);   // server folders are the system operator's, not an organisation's
 $tabs = [];
 foreach ($GROUPS as $k => [$label, $perm]) if (group_allowed($perm)) $tabs[$k] = $label;
 if (can('limits.manage') || policy_bootstrap_open()) $tabs['limits'] = 'Approval limits';

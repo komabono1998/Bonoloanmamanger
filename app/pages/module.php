@@ -21,12 +21,13 @@ $MODULES = [
     'admin' => ['title' => 'Administration', 'group' => 'Administration', 'intro' => 'Set up the organisation, its people and rules, and look after the system.', 'reports' => ['H', 'K', 'L'],
         'actions' => [['users', ['a' => 'new'], 'New user', 'users', 'user.manage'], ['branches', ['a' => 'new'], 'New branch', 'building', 'branch.manage'], ['start', [], 'Setup guide', 'clipboard', 'settings.manage'], ['backup', [], 'Back up', 'database', 'backup.manage|backup.request']],
         'figures' => '',
-        'about' => ['start' => 'What is left to set up', 'users' => 'Staff accounts and sign-in', 'roles' => 'What each role may do', 'approvalrights' => 'Approval levels and limits', 'process' => 'Who does each loan step', 'branches' => 'Offices and their teams', 'products' => 'Loan products, fees and terms', 'settings' => 'Institution profile and policy', 'audit' => 'Who did what, and when', 'backup' => 'Back up and recover data']],
+        'about' => ['start' => 'What is left to set up', 'users' => 'Staff accounts and sign-in', 'roles' => 'What each role may do', 'moduleaccess' => 'Which modules each role is shown', 'approvalrights' => 'Approval levels and limits', 'process' => 'Who does each loan step', 'branches' => 'Offices and their teams', 'products' => 'Loan products, fees and terms', 'settings' => 'Institution profile and policy', 'audit' => 'Who did what, and when', 'backup' => 'Back up and recover data']],
 ];
 
 $key = (string)get('m');
 must(isset($MODULES[$key]), 'That module does not exist.');
 $m = $MODULES[$key];
+must(module_open($m['group']), 'This module is not part of your role.');
 $title = $m['title'];
 
 $screens = [];
@@ -67,6 +68,77 @@ if ($m['figures'] !== '' && can_any($m['figures'])) {
         error_log((string)$e);
         echo '<div class="notice">The key figures could not be worked out just now.</div>';
     }
+}
+
+// ---- this module's own dashboard: only the charts and lists that belong to it, inside the user's branch and portfolio scope
+$safe = function (callable $fn) {
+    try { $fn(); } catch (Throwable $e) { error_log((string)$e); echo '<div class="notice bad">Part of this module\'s dashboard could not be loaded.</div>'; }
+};
+$card = fn(string $t, string $sub, string $body) => '<div class="card ch-card"><div class="card-h"><div><h2>' . e($t) . '</h2><small class="muted">' . e($sub) . '</small></div></div>' . $body . '</div>';
+$list = function (string $t, string $sub, array $cols, array $rows, string $empty) {
+    echo '<div class="card"><div class="card-h"><div><h2>' . e($t) . '</h2><small class="muted">' . e($sub) . '</small></div></div>';
+    data_table($cols, $rows, ['class' => 'nofilter', 'empty' => $empty, 'link' => fn($r) => url('loan', ['id' => $r['id']])]);
+    echo '</div>';
+};
+$money = fn($v) => ugx($v);
+
+if (in_array($key, ['lending', 'collections', 'cash'], true) && $m['figures'] !== '' && can_any($m['figures'])) {
+    $safe(function () use ($key, $card, $money) {
+        $c = DashOverview::charts(null, 12);
+        $ml = $c['months'];
+        $cards = '';
+        if ($key === 'lending') {
+            $cards .= $card('Monthly loan disbursements', 'Principal released each month', Charts::bars($ml, [['name' => 'Disbursed', 'values' => $c['disbursed'], 'color' => 'var(--brand)']], ['label' => 'Monthly loan disbursements', 'fmt' => $money]));
+            $prod = array_map(fn($r) => ['label' => $r['product'], 'value' => $r['outstanding'], 'note' => $r['n'] . ' loan(s) disbursed'], $c['products']);
+            $cards .= $card('Loans by product', 'Principal outstanding', Charts::hbars($prod, ['label' => 'Loans by product', 'fmt' => fn($v) => ugx((int)$v)]));
+        } elseif ($key === 'collections') {
+            if (isset($c['repaid'])) $cards .= $card('Repayment performance', 'Instalments due against amounts collected', Charts::bars($ml, [['name' => 'Expected', 'values' => $c['expected'], 'color' => 'var(--side)'], ['name' => 'Collected', 'values' => $c['repaid'], 'color' => 'var(--brand)']], ['label' => 'Repayment performance', 'fmt' => $money]));
+            $ar = array_values(array_filter($c['arrears'], fn($r) => $r['bucket'] !== 'Current'));
+            $parts = [];
+            foreach ($ar as $i => $r) $parts[] = ['label' => $r['bucket'] . ' · ' . $r['loans'] . ' loan(s)', 'value' => $r['total'], 'color' => ['#e6a100', '#ff5b4d', '#c2185b', '#7a1030'][$i] ?? Charts::color($i)];
+            $cards .= $card('Arrears distribution', 'Owed on overdue loans by days past due', Charts::donut($parts, ['label' => 'Arrears distribution', 'centre' => Charts::short(array_sum(array_column($ar, 'total'))), 'centre_label' => 'overdue', 'empty' => 'No overdue loans.', 'fmt' => fn($v) => ugx((int)$v)]));
+        } elseif (isset($c['income'])) {
+            $cards .= $card('Income versus expenses', 'Cash basis, last 12 months', Charts::bars($ml, [['name' => 'Income', 'values' => $c['income'], 'color' => '#8bd03a'], ['name' => 'Expenses', 'values' => $c['expenses'], 'color' => '#ff5b4d']], ['label' => 'Income versus expenses', 'fmt' => $money]));
+        }
+        if ($cards !== '') echo '<h3 class="mod-h">Trends</h3><div class="muted swipe-hint">Swipe sideways for more charts &rarr;</div><div class="ch-grid">' . $cards . '</div>';
+    });
+}
+
+if ($key === 'lending' && can('loan.view')) {
+    $safe(function () use ($list) {
+        $rows = rows("SELECT l.id, l.loan_no, c.full_name, l.amount_requested, l.application_date, l.status FROM loans l JOIN clients c ON c.id = l.client_id
+                      WHERE l.status IN ('Draft','Submitted','Under Review','Returned for Correction','Approved') AND " . branch_scope('l.branch_id', null) . loan_scope('l') . ' ORDER BY l.id DESC LIMIT 8');
+        echo '<h3 class="mod-h">Work in progress</h3>';
+        $list('Applications not yet paid out', 'Newest first', ['loan_no' => 'Application', 'full_name' => 'Client', 'amount_requested' => ['Requested', 'money'], 'application_date' => ['Date', 'date'], 'status' => ['Status', 'badge']], $rows, 'No applications are waiting.');
+    });
+} elseif ($key === 'collections' && can_any('loan.view|portfolio.view')) {
+    $safe(function () use ($list) {
+        $ll = Dashboard::loanLists(null);
+        $cols = ['full_name' => 'Client', 'total_out' => ['Amount due', 'money'], 'due_date' => ['Due date', 'date']];
+        echo '<h3 class="mod-h">Loans to follow up</h3><div class="dash-lists">';
+        $list('Past due', 'Loans past their due date', $cols, $ll['past'], 'Nothing is past due.');
+        $list('Due in the next 14 days', 'Upcoming repayments', $cols, $ll['upcoming'], 'No loans fall due in the next 14 days.');
+        echo '</div>';
+    });
+} elseif ($key === 'cash') {
+    $safe(function () {
+        foreach (Dashboard::focus(null) as $b) {
+            if (!in_array($b['title'], ['My till', 'Finance today'], true)) continue;   // only the cash desks belong here
+            echo '<div class="card focus"><div class="card-h"><h2>' . e($b['title']) . '</h2>' . (!empty($b['link']) ? '<a class="more" href="' . e($b['link'][0]) . '">' . e($b['link'][1]) . ' &rsaquo;</a>' : '') . '</div><div class="kpis mod-kpis">';
+            foreach ($b['kpis'] as $k) echo kpi($k[0], $k[1], $k[2] ?? '', $k[3] ?? '');
+            echo '</div></div>';
+        }
+    });
+} elseif ($key === 'admin' && can_any('system.health|user.manage|security.monitor')) {
+    $safe(function () {
+        $h = System::health();
+        echo '<div class="kpis mod-kpis">'
+            . kpi('Active users', num($h['users']['active']), 'MFA enrolled: ' . $h['users']['mfa'])
+            . kpi('Branches', num($h['branches']['active']), 'active')
+            . kpi('Last verified backup', $h['backup']['age_hours'] === null ? 'never' : $h['backup']['age_hours'] . ' h ago', $h['backup']['last'] ?? '', $h['backup']['ok'] ? '' : 'bad')
+            . kpi('Failed sign-ins (24 h)', num($h['security']['failed_24h']), 'locked accounts: ' . $h['security']['locked'], $h['security']['failed_24h'] > 20 ? 'bad' : '')
+            . '</div>';
+    });
 }
 
 if ($screens) {

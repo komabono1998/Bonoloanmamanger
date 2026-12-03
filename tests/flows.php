@@ -276,7 +276,7 @@ step('a Branch Manager has no General Ledger access', $bm->code === 403 || !str_
 // ================================================================= E. day-to-day screens for every profile
 echo "\n== Every profile: the screens in their menu open and their filters work\n";
 foreach ($W as $u => $web) {
-    $web->get($web->url('dashboard'));
+    $web->get($web->url('home'));
     preg_match_all('~<a class="nav-link[^"]*" href="([^"]+)"~', $web->body, $mm);
     $bad = [];
     foreach (array_unique($mm[1]) as $h) {

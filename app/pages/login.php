@@ -8,10 +8,10 @@ function finish_login(): void
     try { Backup::autoIfDue(); } catch (Throwable $e) { error_log($e); }
     if (can('settings.manage') && setting('setup_seen') !== '1') redirect(url('start'));   // a new organisation's administrator starts at the guide, once
     $ok = $to && str_starts_with($to, '/') && !str_starts_with($to, '//') && str_contains($to, 'index.php') && !str_contains($to, 'p=login') && !str_contains($to, 'p=logout');
-    redirect($ok ? $to : url('dashboard'));
+    redirect($ok ? $to : url('home'));   // sign-in opens the module launcher
 }
 
-$mfaStep = !empty($_SESSION['mfa_uid']) && time() - (int)($_SESSION['mfa_started'] ?? 0) <= 300;
+$mfaStep = !empty($_SESSION['mfa_uid']) && ($_SESSION['mfa_tenant'] ?? '') === tenant_slug() && time() - (int)($_SESSION['mfa_started'] ?? 0) <= 300;
 $fresh = !is_installed();   // first installation: no organisation exists yet
 if (is_post()) {
     try {

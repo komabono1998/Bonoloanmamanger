@@ -101,6 +101,7 @@ function setting_defaults(): array
         'receipt_footer' => 'Thank you for your payment. Keep this receipt for your records.',
         'receipt_paper' => 'A4',
         'report_default_days' => '30',
+        'role_modules' => '',   // modules each role is shown; empty = the standard rule
     ];
 }
 
