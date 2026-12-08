@@ -616,6 +616,7 @@ $menuFor = function () use ($mm) {
     $o = [];
     foreach ($mm as [, $k, $perm, $group, $label]) {
         if ($group === 'null') continue;
+        if ($k === 'savings' && !Sacco::enabled()) continue;   // SACCOs only
         if ($perm !== 'null' && !can_any(trim($perm, "'"))) continue;
         $o[] = trim($label, "'");
     }
@@ -2463,6 +2464,55 @@ $before = (int)val('SELECT COUNT(*) FROM audit_logs');
 $_SESSION = ['uid' => 1, 'uname' => 'annadmin', 'tenant' => 'acme-finance', 'last_activity' => 1];
 load_session_user();
 ok(user() === null && (int)val('SELECT COUNT(*) FROM audit_logs') === $before, 'a stale session from another organisation leaves no trace in this one');
+tenant_use(null); $_SESSION = [];
+
+section('SACCO: members, savings, shares and lending limits');
+tenant_use(null); as_('admin');
+ok(!Sacco::enabled() && Sacco::wording('Register client') === 'Register client', 'a microfinance institution keeps its clients and has no savings screens');
+throws(fn() => Sacco::member(1), 'for SACCOs', 'savings cannot be used by a microfinance institution');
+$sl = Tenancy::create('Umoja Sacco', 'umoja-sacco', 'Sam Admin', 'samadmin', 'sam@umoja.test', 'Strong-pass-123', 'Umoja HQ', 'UHQ', ['institution_type' => 'sacco'], true);
+$st = Tenancy::find($sl); $GLOBALS['__tenantDbs'][] = $st['db_name'];
+tenant_use($st); $_SESSION = [];
+ok(Sacco::enabled(), 'an organisation created as a SACCO is one');
+eq(Sacco::wording('Register client · 3 Clients'), 'Register member · 3 Members', 'its screens say member');
+$br = (int)val('SELECT id FROM branches LIMIT 1');
+$mk = function (string $name, string $role) use ($br): int { $id = insert('users', ['full_name' => $name, 'username' => strtolower($name), 'password_hash' => password_hash('x', PASSWORD_DEFAULT), 'role' => $role, 'status' => 'active', 'created_at' => now()]); q('INSERT INTO user_branches(user_id, branch_id, is_primary) VALUES (?,?,1)', [$id, $br]); return $id; };
+$cash = $mk('Sacco_Cashier', 'Cashier'); $boss = $mk('Sacco_Manager', 'Branch Manager'); $fo = $mk('Sacco_Finance', 'Finance Officer');
+login_as($fo); Eod::openDay(today(), true);
+login_as($cash); Cash::openSession(0, true);
+$m = (int)insert('clients', ['branch_id' => $br, 'client_no' => 'UM-0001', 'full_name' => 'Mary Member', 'nin' => 'CFSACCO000001', 'phone' => '0700111222', 'registered_by' => $cash, 'registered_at' => now()]);
+$till = fn() => Cash::expected((int)Cash::mySession()['id']);
+$dep = Sacco::post($m, 'savings', 'deposit', 200000, 'Cash', '', '', 'tok-a');
+Sacco::post($m, 'shares', 'deposit', 100000, 'Cash');
+eq([Sacco::balance($m, 'savings'), Sacco::balance($m, 'shares'), $till()], [200000, 100000, 300000], 'a deposit and a share purchase raise the member\'s balances and the till');
+throws(fn() => Sacco::post($m, 'savings', 'deposit', 200000, 'Cash', '', '', 'tok-a'), 'duplicate', 'the same form cannot post twice');
+throws(fn() => Sacco::post($m, 'savings', 'deposit', 5000, 'Mobile Money'), 'reference', 'mobile money needs its reference');
+throws(fn() => Sacco::post($m, 'savings', 'withdrawal', 250000, 'Cash'), 'can be withdrawn', 'a member cannot withdraw more than they have');
+Sacco::post($m, 'savings', 'withdrawal', 50000, 'Cash');
+eq([Sacco::balance($m, 'savings'), $till()], [150000, 250000], 'a withdrawal lowers the balance and the till');
+throws(fn() => Sacco::reverse($dep, 'mistake'), 'permission', 'a cashier cannot reverse');
+throws(fn() => Sacco::post($m, 'savings', 'opening', 1000, '', '', 'old book'), 'permission', 'nor bring balances forward');
+login_as($boss);
+throws(fn() => Sacco::reverse($dep, 'mistake'), 'since used', 'money the member has already withdrawn cannot be reversed away');
+$open = Sacco::post($m, 'savings', 'opening', 100000, '', '', 'old ledger p.4');
+eq([Sacco::balance($m, 'savings'), (int)val("SELECT COUNT(*) FROM cash_movements WHERE ref_type = 'member_txn' AND ref_id = ?", [$open])], [250000, 0], 'a balance brought forward changes no cash');
+eq(Sacco::limit($m), 1050000, 'the limit is three times savings and shares');
+set_setting('sacco_min_shares', '200000', null, false);
+throws(fn() => Sacco::assertLoanAllowed(['id' => 0, 'client_id' => $m], 100000), 'in shares', 'the minimum shareholding is enforced');
+set_setting('sacco_min_shares', '0', null, false); set_setting('sacco_min_months', '6', null, false);
+throws(fn() => Sacco::assertLoanAllowed(['id' => 0, 'client_id' => $m], 100000), 'membership', 'so is the length of membership');
+set_setting('sacco_min_months', '0', null, false);
+throws(fn() => Sacco::assertLoanAllowed(['id' => 0, 'client_id' => $m], 1100000), 'above the member', 'a loan above the limit is refused');
+Sacco::assertLoanAllowed(['id' => 0, 'client_id' => $m], 1050000); ok(true, 'a loan at the limit is allowed');
+Gl::postPending();
+$gl = fn(string $code) => (int)val('SELECT COALESCE(SUM(l.credit - l.debit),0) FROM gl_journal_lines l JOIN gl_accounts a ON a.id = l.account_id WHERE a.code = ?', [$code]);
+eq([$gl('2300'), $gl('3200')], [250000, 100000], 'the ledger shows members\' savings as a liability and shares as capital, equal to the members\' balances');
+throws(fn() => Sacco::reverse($open, 'entered twice'), 'someone else', 'the person who entered a transaction cannot reverse it');
+login_as($fo); Sacco::reverse($open, 'entered twice');
+Gl::postPending();
+eq([Sacco::balance($m, 'savings'), $gl('2300')], [150000, 150000], 'a reversal restores both the balance and the ledger');
+eq(array_values(array_filter(Backup::integrityReport(), fn($i) => str_contains($i[0], 'Savings'))), [], 'every savings transaction agrees with the cash records');
+throws(fn() => q('UPDATE member_transactions SET amount = 1 WHERE id = ?', [$dep]), 'cannot be modified', 'savings history cannot be edited');
 tenant_use(null); $_SESSION = [];
 
 section('Code health: no PHP warnings, notices or deprecations during the whole run');

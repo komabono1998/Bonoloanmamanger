@@ -178,6 +178,7 @@ if ($a === 'view') {
     $tab = get('tab', 'overview');
     $act = '';
     if (can('client.manage')) $act .= btn('Edit', url('clients', ['a' => 'edit', 'id' => $id]));
+    if (Sacco::enabled() && can('savings.view')) $act .= btn('Savings & shares', url('savings', ['id' => $id]));
     if (can('client.view')) $act .= btn('Client statement', url('print', ['doc' => 'clientstatement', 'id' => $id]));
     if (can('loan.create') && $c['status'] === 'Active') $act .= btn('New loan application', url('loans', ['a' => 'new', 'client_id' => $id]), 'primary');
     page_head($c['full_name'], $act, $c['client_no'] . ' · registered ' . fmt_date($c['registered_at']));

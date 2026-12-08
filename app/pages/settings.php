@@ -12,7 +12,7 @@ function group_allowed(string $perm): bool
 /** tab => [label, required permission(s) 'a|b', fields key => [label, type, options|help]] */
 $GROUPS = [
     'business' => ['Institution profile', 'settings.manage', [
-        'business_name' => ['Institution name', 'text'], 'business_tagline' => ['Tagline (optional)', 'text', 'Shown under the name on documents.'],
+        'business_name' => ['Institution name', 'text'], 'institution_type' => ['Type of institution', 'select', Sacco::TYPES], 'business_tagline' => ['Tagline (optional)', 'text', 'Shown under the name on documents.'],
         'institution_code' => ['Institution code (made for you)', 'static', 'Made from your organisation name and used at the start of staff IDs, for example EMG-S-0001. It stays the same even if the name changes.'], 'registration_no' => ['Registration number', 'text'], 'tax_id' => ['Tax ID (TIN)', 'text'],
         'business_address' => ['Street / address', 'text'], 'business_city' => ['Town / district', 'text'], 'business_country' => ['Country', 'text'],
         'business_phone' => ['Telephone', 'text'], 'business_phone2' => ['Alternative telephone', 'text'], 'business_email' => ['Email', 'text'], 'business_website' => ['Website', 'text'],
@@ -60,6 +60,14 @@ $GROUPS = [
         'penalty_compound' => ['Compound (include accrued penalties in the basis)', 'checkbox'], 'penalty_cap_pct' => ['Cap: max total penalty as % of principal (0 = none)', 'text'],
         'penalty_grace_days' => ['Grace days before penalties start', 'number'], 'default_after_days' => ['Classify as "defaulted" after (days overdue)', 'number'],
     ]],
+    'sacco' => ['SACCO savings & lending', 'settings.policy', [
+        'sacco_loan_multiplier' => ['A member may borrow up to this many times their money in the SACCO', 'text', 'For example 3. Use 0 for no limit.'],
+        'sacco_loan_basis' => ['Money counted for that limit', 'select', ['savings_shares' => 'Savings and shares', 'savings' => 'Savings only']],
+        'sacco_min_shares' => ['Shares a member must hold before borrowing (UGX, 0 = none)', 'money'],
+        'sacco_min_months' => ['Months of membership before borrowing (0 = none)', 'number'],
+        'sacco_min_balance' => ['Minimum savings balance that cannot be withdrawn (UGX)', 'money'],
+        'sacco_lock_savings' => ['Hold back the savings that secure a member\'s loans', 'checkbox', 'Recommended ON: while a member owes money, they cannot withdraw the savings the loan was based on.'],
+    ]],
     'payments' => ['Payments & clients', 'settings.policy', [
         'alloc_order' => ['Payment allocation priority', 'order', ['penalty,fee,interest,principal' => 'Penalty → Fees → Interest → Principal', 'fee,interest,principal,penalty' => 'Fees → Interest → Principal → Penalty',
             'interest,principal,penalty,fee' => 'Interest → Principal → Penalty → Fees', 'principal,interest,penalty,fee' => 'Principal → Interest → Penalty → Fees', 'interest,penalty,fee,principal' => 'Interest → Penalty → Fees → Principal']],
@@ -100,6 +108,7 @@ $GROUPS = [
     ]],
 ];
 if (tenant()) unset($GROUPS['security'][2]['backup_dir'], $GROUPS['security'][2]['backup_copy_dir']);   // server folders are the system operator's, not an organisation's
+if (!Sacco::enabled()) unset($GROUPS['sacco']);
 $tabs = [];
 foreach ($GROUPS as $k => [$label, $perm]) if (group_allowed($perm)) $tabs[$k] = $label;
 if (can('limits.manage') || policy_bootstrap_open()) $tabs['limits'] = 'Approval limits';

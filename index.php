@@ -32,6 +32,7 @@ $ROUTES = [
     'disbursements' => ['disbursements', 'loan.disburse|loan.disburse.authorize', 'Lending', 'Loan Disbursement'],
     'loan'          => ['loan', 'loan.view', null, null],
     'securities'    => ['securities', 'loan.view', 'Lending', 'Securities'],
+    'savings'       => ['savings', 'savings.view', 'Collections', 'Savings & Shares'],   // SACCOs only
     'schedules'     => ['schedules', 'loan.view', 'Collections', 'Repayment Schedules'],
     'payments'      => ['payments', 'payment.view', 'Collections', 'Payments'],
     'receipts'      => ['receipts', 'payment.view', 'Collections', 'Receipts'],
@@ -77,6 +78,9 @@ $ROUTES = [
     'file'          => ['file', null, null, null],
     'export'        => ['export', null, null, null],
 ];
+
+if (!Sacco::enabled()) unset($ROUTES['savings']);
+else foreach ($ROUTES as $k => $r) if ($r[3] !== null) $ROUTES[$k][3] = Sacco::wording($r[3]);
 
 $page = preg_replace('/[^a-z_]/', '', (string)($_GET['p'] ?? 'dashboard')) ?: 'dashboard';
 $layout = 'app';

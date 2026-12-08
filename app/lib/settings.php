@@ -101,7 +101,9 @@ function setting_defaults(): array
         'receipt_footer' => 'Thank you for your payment. Keep this receipt for your records.',
         'receipt_paper' => 'A4',
         'report_default_days' => '30',
-        'role_modules' => '',   // modules each role is shown; empty = the standard rule
+        'role_modules' => '',
+        // SACCO provision
+        'institution_type' => 'microfinance', 'sacco_loan_multiplier' => '3', 'sacco_loan_basis' => 'savings_shares', 'sacco_min_shares' => '0', 'sacco_min_months' => '0', 'sacco_min_balance' => '0', 'sacco_lock_savings' => '1',   // modules each role is shown; empty = the standard rule
     ];
 }
 

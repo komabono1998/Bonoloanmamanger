@@ -9,7 +9,7 @@ if ($enabled) post_action(function () {
     must(!empty($_POST['agree']), 'Please confirm that you are authorised to set up this organisation.');
     $slug = Tenancy::create(clean(post('name')), strtolower(post('slug')) ?: Tenancy::slugFromName(post('name')), clean(post('full_name')), strtolower(post('username')), clean(post('email')), $pw,
         clean(post('branch_name')) ?: 'Head Office', post('branch_code') ?: 'HQ',
-        array_map('clean', array_intersect_key($_POST, array_flip(['business_address', 'business_city', 'business_phone', 'business_email', 'registration_no', 'tax_id', 'interest_rate_pct', 'processing_fee_pct']))));
+        array_map('clean', array_intersect_key($_POST, array_flip(['institution_type', 'business_address', 'business_city', 'business_phone', 'business_email', 'registration_no', 'tax_id', 'interest_rate_pct', 'processing_fee_pct']))));
     $email = clean(post('email'));
     if ($email !== '' && mail_configured()) {   // a copy of the code in their inbox, in case the screen is closed
         try { send_mail($email, 'Your organisation code for ' . clean(post('name')), mail_template('Your organisation is ready', '<p>Your sign-in code is <b style="font-size:1.3em">' . e((string)Tenancy::find($slug)['org_code']) . '</b>.</p><p>Staff type this code on the sign-in page, then their own username and password.</p>', 'Sign in', app_url('login', ['org' => (string)Tenancy::find($slug)['org_code']]))); } catch (Throwable $e) { error_log('Org code mail: ' . $e->getMessage()); }
@@ -39,6 +39,7 @@ $created = $enabled ? Tenancy::find(strtolower(trim((string)get('created')))) : 
   <?php form_open(null) ?>
     <h3 class="full">Organisation</h3>
     <?php field('name', 'Organisation name', ['required' => true, 'span' => 2, 'attrs' => 'autofocus data-slug-source']); ?>
+    <?php field('institution_type', 'Type of institution', ['type' => 'select', 'options' => Sacco::TYPES, 'value' => 'microfinance', 'span' => 2]); ?>
     <?php field('slug', 'Short name (optional)', ['help' => 'Used in web addresses. Your organisation code, which staff type to sign in, is generated for you.', 'attrs' => 'data-slug-target autocapitalize="none" spellcheck="false"']); ?>
     <?php field('registration_no', 'Registration number'); field('tax_id', 'Tax ID (TIN)'); field('business_phone', 'Telephone'); field('business_email', 'Organisation email'); ?>
     <?php field('business_address', 'Address', ['span' => 2]); field('business_city', 'Town / district'); ?>

@@ -4,7 +4,7 @@
  * Even a database administrator running a stray UPDATE/DELETE gets an error (superusers can still drop triggers,
  * which is why production should use a limited application role - see docs/CLOUD_DEPLOYMENT.md).
  */
-const TRIGGERS_VERSION = 'v3.5';
+const TRIGGERS_VERSION = 'v3.6';
 
 /** [table, event (UPDATE|DELETE), columns|null, message] */
 function protection_rules(): array
@@ -64,6 +64,8 @@ function protection_rules(): array
         ['export_history', 'DELETE', null, 'The export log cannot be deleted.'],
         ['email_outbox', 'DELETE', null, 'The message history cannot be deleted.'],
         ['sms_outbox', 'DELETE', null, 'The message history cannot be deleted.'],
+        ['member_transactions', 'UPDATE', null, 'Savings and share transactions cannot be modified. Reverse the transaction instead.'],
+        ['member_transactions', 'DELETE', null, 'Savings and share transactions cannot be deleted. Reverse the transaction instead.'],
         ['password_history', 'UPDATE', null, 'Password history cannot be modified.'],
         ['gl_accounts', 'DELETE', null, 'Accounts cannot be deleted. Deactivate the account instead.'],
         ['gl_accounts', 'UPDATE', 'code, type', 'An account code and type cannot be changed once created. Deactivate it and create a new one.'],

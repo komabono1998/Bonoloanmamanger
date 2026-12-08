@@ -34,7 +34,9 @@ class Gl
             '2110' => ['Unearned Fees', 'liability', 'Fees charged but not yet received'],
             '2120' => ['Unearned Penalties', 'liability', 'Penalties charged but not yet received'],
             '2200' => ['Customer Credits', 'liability', 'Overpayments held for clients'],
+            '2300' => ["Members' Savings", 'liability', 'Savings held for SACCO members'],
             '3100' => ['Capital and Float Funding', 'equity', 'Cash introduced into the business (opening floats, capital)'],
+            '3200' => ["Members' Share Capital", 'equity', 'Shares bought by SACCO members'],
             '3900' => ['Retained Earnings', 'equity', 'Accumulated profit brought forward'],
             '4100' => ['Interest Income', 'income', 'Interest received'],
             '4200' => ['Fee Income', 'income', 'Processing, application, inspection and other fees received'],
@@ -65,6 +67,8 @@ class Gl
         }
         return self::$ids[$code];
     }
+
+    private static function memberAccount(string $account): int { return self::acct($account === 'shares' ? '3200' : '2300'); }
 
     /** One expense account per expense category, created on first use (codes 6001 upward). */
     public static function expenseAccount(int $categoryId): int
@@ -174,6 +178,7 @@ class Gl
                     $m['ref_type'] === 'payment' => self::acct('1950'),
                     $m['ref_type'] === 'disbursement' => self::acct('1900'),
                     $m['ref_type'] === 'customer_credit' => self::acct('2200'),
+                    $m['ref_type'] === 'member_txn' => self::memberAccount((string)val('SELECT account FROM member_transactions WHERE id = ?', [$m['ref_id']])),
                     $m['ref_type'] === 'account_funding' => self::acct(in_array($m['reference'], ['charge'], true) ? '5910' : '3100'),
                     $m['category'] === 'float' => self::acct('3100'),
                     $m['category'] === 'transfer' => self::acct('1960'),
@@ -184,6 +189,11 @@ class Gl
                 };
                 $desc = (string)($m['description'] ?? $m['category']);
                 $n += self::journal($m['business_date'], (int)$m['branch_id'], $desc, [self::dr(self::acct($cash), $amt, $desc), self::dr($counter, -$amt, $desc)], 'auto', 'cm:' . $m['id']) ? 1 : 0;
+            }
+
+            // 3b. members' balances brought forward from the old books (no money moves: it was counted into capital when the cash accounts were opened)
+            foreach (rows("SELECT t.* FROM member_transactions t LEFT JOIN member_transactions o ON o.id = t.reverses_id WHERE (t.type = 'opening' OR o.type = 'opening') AND " . $has('mt:', 't.id') . $w('t.branch_id', 't.business_date') . ' ORDER BY t.id') as $t) {
+                $n += self::journal($t['business_date'], (int)$t['branch_id'], 'Member balance brought forward', [self::dr(self::acct('3100'), (int)$t['amount']), self::dr(self::memberAccount($t['account']), -(int)$t['amount'])], 'auto', 'mt:' . $t['id']) ? 1 : 0;
             }
 
             // 4. customer credit (overpayments)

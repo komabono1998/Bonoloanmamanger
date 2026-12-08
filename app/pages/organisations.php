@@ -25,7 +25,7 @@ if ($a === 'create') post_action(function () use ($within) {
     $keepUser = $GLOBALS['__user'] ?? null; $keepSess = $_SESSION;
     try {
         $slug = Tenancy::create(clean(post('name')), strtolower(post('slug')) ?: Tenancy::slugFromName(post('name')), clean(post('full_name')), strtolower(post('username')), clean(post('email')), $_POST['password'] ?? '',
-            clean(post('branch_name')) ?: 'Head Office', post('branch_code') ?: 'HQ', [], true);
+            clean(post('branch_name')) ?: 'Head Office', post('branch_code') ?: 'HQ', ['institution_type' => (string)post('institution_type')], true);
     } finally { $GLOBALS['__user'] = $keepUser; $_SESSION = $keepSess; reset_user_caches(); }
     audit('Organisation created', 'Administration', 'organisation', (string)Tenancy::find($slug)['org_code'], null, clean(post('name')) . ' (' . $slug . ')');
     $email = clean(post('email'));
@@ -89,6 +89,7 @@ echo '<div class="grid g2"><div class="card"><h2>Create an organisation</h2><p c
 form_open(url('organisations', ['a' => 'create']));
 field('name', 'Organisation name', ['required' => true, 'span' => 2, 'attrs' => 'data-slug-source']);
 field('slug', 'Short name (optional)', ['help' => 'Used inside the system and in web addresses. The organisation code that staff type to sign in is generated for you, and is permanent.', 'attrs' => 'data-slug-target autocapitalize="none" spellcheck="false"']);
+field('institution_type', 'Type of institution', ['type' => 'select', 'options' => Sacco::TYPES, 'value' => 'microfinance', 'span' => 2]);
 field('branch_name', 'First branch', ['placeholder' => 'Head Office']); field('branch_code', 'Branch code', ['placeholder' => 'HQ']);
 field('full_name', 'Administrator\'s full name', ['required' => true, 'span' => 2]);
 field('username', 'Administrator username', ['required' => true]); field('email', 'Administrator email', ['type' => 'email', 'help' => 'The code is emailed here when email is set up.']);

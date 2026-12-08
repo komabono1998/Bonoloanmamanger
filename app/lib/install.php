@@ -77,6 +77,7 @@ function install_system(string $businessName, string $fullName, string $username
         $code = '';   // always made from the organisation name
         must($code === '' || (strlen($code) >= 2 && strlen($code) <= 6), 'Institution code must be 2-6 letters or numbers.');
         set_setting('institution_code', $code ?: institution_code_from($businessName ?: 'Loan Bridge'), null, false);
+        if (($profile['institution_type'] ?? '') === 'sacco') set_setting('institution_type', 'sacco', null, false);
         foreach (['business_address', 'business_city', 'business_phone', 'business_email', 'registration_no', 'tax_id'] as $k) if (!empty($profile[$k])) set_setting($k, trim((string)$profile[$k]), null, false);
         foreach (['interest_rate_pct', 'processing_fee_pct'] as $k) if (isset($profile[$k]) && $profile[$k] !== '') {
             must(is_numeric($profile[$k]) && (float)$profile[$k] >= 0 && (float)$profile[$k] <= 1000, 'Rates must be percentages.');
@@ -104,6 +105,11 @@ function ensure_default_roles(): void
         if (in_array($role, $have, true)) continue;
         q('INSERT INTO roles(role, description, sort_order, is_principal) VALUES (?,?,?,?) ON CONFLICT (role) DO NOTHING', [$role, $desc, ++$i, in_array($role, principal_roles(), true) ? 1 : 0]);
         foreach (default_role_permissions()[$role] ?? [] as $p) q('INSERT INTO role_permissions(role, permission) VALUES (?,?) ON CONFLICT (role, permission) DO NOTHING', [$role, $p]);
+    }
+    // savings and shares (added with the SACCO provision): built-in roles get their rights once
+    if (!val("SELECT COUNT(*) FROM schema_migrations WHERE name = 'savings_perms_v1'")) {
+        foreach (savings_role_grants() as $r => $grant) if (in_array($r, $have, true)) foreach ($grant as $perm) q('INSERT INTO role_permissions(role, permission) VALUES (?, ?) ON CONFLICT (role, permission) DO NOTHING', [$r, $perm]);
+        q("INSERT INTO schema_migrations(name, applied_at) VALUES ('savings_perms_v1', ?) ON CONFLICT (name) DO NOTHING", [date('Y-m-d H:i:s')]);
     }
     // the loan process runs between the Loan Officer and the Branch Manager (the administrator can change this on the Loan Process Roles page)
     if (!val("SELECT COUNT(*) FROM schema_migrations WHERE name = 'process_two_role_v1'")) {

@@ -122,6 +122,7 @@ final class Loans
         must(in_array($l['status'], ['Draft', 'Returned for Correction'], true), 'Only draft or returned applications can be submitted.');
         must($l['officer_id'] == uid() || can('loan.approve'), 'You can only submit your own applications.');
         Workflow::gate($l, 4, 'be submitted');
+        Sacco::assertLoanAllowed($l, (int)$l['amount_requested']);
         tx(function () use ($id, $l) {
             self::setStatus($id, 'Submitted', 'Submitted for review');
             audit('Loan application submitted', 'Loans', 'loan', $id, $l['status'], 'Submitted');
@@ -266,6 +267,7 @@ final class Loans
         }
         $def = self::defaultTerms($l);
         $principal = parse_money($in['approved_principal'] ?? '', 'Approved amount');
+        Sacco::assertLoanAllowed($l, $principal);
         must($principal <= (int)$l['amount_requested'], 'Approved amount cannot exceed the amount requested (' . ugx($l['amount_requested']) . ').');
         $rateBp = pct_to_bp($in['rate_pct'] ?? bp_to_pct($def['rate_bp']));
         $procBp = pct_to_bp($in['processing_pct'] ?? bp_to_pct($def['processing_bp']));

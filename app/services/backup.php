@@ -375,6 +375,11 @@ final class Backup
                        FROM payments p WHERE p.method <> 'Customer Credit'") as $r) {
             if (($r['status'] === 'Posted' && (int)$r['s'] !== (int)$r['amount']) || ($r['status'] === 'Reversed' && (int)$r['s'] !== 0)) $issues[] = ['Payment #' . $r['id'], 'Cash movements do not match the payment.'];
         }
+        // savings and share transactions = cash movements
+        foreach (rows("SELECT t.id FROM member_transactions t LEFT JOIN member_transactions o ON o.id = t.reverses_id WHERE t.type <> 'opening' AND COALESCE(o.type,'') <> 'opening'
+                       AND t.amount <> (SELECT COALESCE(SUM(m.direction*m.amount),0) FROM cash_movements m WHERE m.ref_type = 'member_txn' AND m.ref_id = t.id)") as $r) {
+            $issues[] = ['Savings transaction #' . $r['id'], 'Cash movements do not match the transaction.'];
+        }
         // closed loans must have zero balance
         foreach (rows("SELECT l.loan_no FROM loans l JOIN v_loan_balances bl ON bl.loan_id = l.id WHERE l.status = 'Closed' AND bl.total_out <> 0") as $r) {
             $issues[] = [$r['loan_no'], 'Loan is closed but has a non-zero balance.'];

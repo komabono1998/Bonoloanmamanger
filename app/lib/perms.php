@@ -21,6 +21,7 @@ function permission_catalogue(): array
             'payment.view' => 'View payments and receipts', 'payment.record' => 'Record payments (collections)', 'payment.reverse.request' => 'Request a payment reversal',
             'payment.reverse' => 'Approve payment reversals', 'receipt.reprint' => 'Reprint receipts', 'credit.manage' => 'Apply / refund customer credits',
         ],
+        'Savings & shares (SACCO)' => ['savings.view' => 'View members\' savings and shares', 'savings.post' => 'Record deposits, withdrawals and share purchases', 'savings.reverse' => 'Reverse savings transactions and enter balances brought forward'],
         'Portfolio' => ['portfolio.all' => 'See every client and loan in the branch (without it, only own clients and assigned loans)', 'portfolio.view' => 'View loan portfolio', 'arrears.manage' => 'Record collection follow-ups', 'penalty.adjust' => 'Adjust / waive penalties (within authority)'],
         'Security' => ['security.manage' => 'Register collateral', 'security.release' => 'Release collateral'],
         'Cash' => [
@@ -62,7 +63,7 @@ function all_permissions(): array
 function financial_authority_permissions(): array
 {
     return ['loan.approve', 'loan.disburse', 'loan.disburse.authorize', 'loan.close', 'loan.adjust', 'loan.create', 'loan.assess', 'payment.record', 'payment.reverse',
-        'payment.reverse.request', 'credit.manage', 'penalty.adjust', 'expense.approve', 'expense.create', 'till.use', 'till.reconcile', 'eod.approve', 'eod.manage', 'eod.reopen',
+        'payment.reverse.request', 'credit.manage', 'savings.post', 'savings.reverse', 'penalty.adjust', 'expense.approve', 'expense.create', 'till.use', 'till.reconcile', 'eod.approve', 'eod.manage', 'eod.reopen',
         'authority.branch', 'authority.institution', 'security.release', 'gl.post', 'gl.manage'];
 }
 
@@ -137,8 +138,16 @@ function default_role_permissions(): array
         'Auditor' => ['gl.view', 'dashboard.view', 'client.view', 'loan.view', 'payment.view', 'portfolio.view', 'expense.view', 'eod.view', 'report.view', 'report.export', 'audit.all', 'branch.all', 'compliance.view'],
         'Cashier' => ['dashboard.view', 'report.view', 'report.export', 'client.view', 'loan.view', 'payment.view', 'payment.record', 'receipt.reprint', 'portfolio.view', 'till.use', 'expense.view', 'expense.create', 'eod.view'],
     ];
+    foreach (savings_role_grants() as $role => $grant) $d[$role] = array_merge($d[$role], $grant);
     $d['System Administrator'] = all_permissions();   // the administrator holds every right
     return $d;
+}
+
+/** What each built-in role may do with members' savings and shares. */
+function savings_role_grants(): array
+{
+    return ['Cashier' => ['savings.view', 'savings.post'], 'Branch Manager' => ['savings.view', 'savings.reverse'], 'Finance Officer' => ['savings.view', 'savings.reverse'],
+        'Finance Manager' => ['savings.view', 'savings.reverse'], 'Loan Officer' => ['savings.view'], 'COO' => ['savings.view'], 'Auditor' => ['savings.view']];
 }
 
 /** Validate a proposed permission set against the mandatory security boundaries. Throws AppError. */
@@ -165,7 +174,7 @@ function report_allowed(string $id): bool
  */
 const MODULE_DUTIES = [
     'Lending' => 'client.manage|loan.create|loan.assess|loan.approve|loan.disburse|loan.disburse.authorize',
-    'Collections' => 'payment.record|payment.reverse|portfolio.view',
+    'Collections' => 'payment.record|payment.reverse|portfolio.view|savings.post',
     'Cash' => 'till.use|till.reconcile|expense.create|expense.approve|gl.view|eod.approve',
     'Reports' => 'report.view',
     'Administration' => 'user.manage|settings.manage|branch.manage|system.health',

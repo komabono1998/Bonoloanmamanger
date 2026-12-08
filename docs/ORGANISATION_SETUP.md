@@ -13,6 +13,20 @@ follows the same steps and ticks each one for you.
 3. The system shows your **organisation code**, for example `ABC-7KQ3`. **Write it down.** Everyone in your organisation types it on the sign-in page, then their own
    username and password. You can see it again at any time in the menu under *Organisation code*.
 
+## SACCO or microfinance
+
+Choose the **type of institution** when you create your organisation (or later under Settings → Institution profile).
+
+A **SACCO** additionally gets:
+- **Members** instead of clients on the screens.
+- **Savings & Shares** (Collections module): deposits, withdrawals, share purchases and refunds, each member's statement, and totals. Cash goes through the cashier's open till; mobile money and bank need a reference.
+- **Lending rules** under Settings → SACCO savings & lending: borrow up to so many times savings (and shares), minimum shares, months of membership, minimum balance, and holding back the savings that secure a loan.
+- **Balances brought forward**: a supervisor enters each member's savings and shares from the old books. Enter the SACCO's cash and bank opening balances as well, so the books agree.
+
+Who can do what: Cashiers record transactions; Branch Managers and Finance Officers reverse them (never their own) and enter balances brought forward.
+
+Not included yet: interest on savings, dividends on shares, and savings reports in the Report Centre.
+
 ## 2. Make it yours
 
 | Step | Where | What to do |

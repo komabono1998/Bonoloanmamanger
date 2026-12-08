@@ -54,7 +54,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
         <div><b><?= e(business_name()) ?></b><small><?= e(setting('business_tagline') ?: 'Loan Management System') ?></small></div>
     </a>
       <div class="org-chip" title="Staff type this code on the sign-in page"><span>Organisation code</span><b><?= e(org_code()) ?></b><button type="button" class="chip-copy" data-copy="<?= e(org_code()) ?>" aria-label="Copy organisation code"><?= icon('clipboard', 13) ?></button></div>
-      <form class="side-search" method="get" action="<?= e(base_url() . '/index.php') ?>" role="search"><input type="hidden" name="p" value="search"><input type="search" name="q" placeholder="Search clients, loans, receipts…" aria-label="Search" autocomplete="off"></form>
+      <form class="side-search" method="get" action="<?= e(base_url() . '/index.php') ?>" role="search"><input type="hidden" name="p" value="search"><input type="search" name="q" placeholder="<?= e(Sacco::wording('Search clients, loans, receipts…')) ?>" aria-label="Search" autocomplete="off"></form>
       <nav>
         <?php if (!$locked): ?><a class="nav-link<?= $page === 'home' ? ' on' : '' ?>" href="<?= e(url('home')) ?>"><?= icon('layers', 18) ?><span>All modules</span></a><?php endif; ?>
         <?php
@@ -98,7 +98,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
     <?php if ($canSearch): ?>
       <form class="gsearch" method="get" action="<?= e(base_url() . '/index.php') ?>" role="search">
         <input type="hidden" name="p" value="search"><?= icon('search', 18) ?>
-        <input type="search" name="q" value="<?= e($page === 'search' ? (string)get('q') : '') ?>" placeholder="Search clients, loans, receipts…" aria-label="Search" autocomplete="off">
+        <input type="search" name="q" value="<?= e($page === 'search' ? (string)get('q') : '') ?>" placeholder="<?= e(Sacco::wording('Search clients, loans, receipts…')) ?>" aria-label="Search" autocomplete="off">
       </form>
     <?php else: ?><div class="gsearch-gap"></div><?php endif; ?>
     <?php if ($quick): ?>

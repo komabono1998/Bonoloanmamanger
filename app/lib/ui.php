@@ -22,7 +22,7 @@ function post_action(callable $fn, ?string $failTo = null): void
         $res = $fn();
         clear_old();
         [$msg, $to] = is_array($res) ? [$res[0], $res[1] ?? $self] : [$res, $self];
-        if ($msg) flash('ok', (string)$msg);
+        if ($msg) flash('ok', Sacco::wording((string)$msg));
         redirect($to);
     } catch (AppError $e) {
         $_SESSION['old'] = $_POST;
@@ -47,6 +47,7 @@ function post_action(callable $fn, ?string $failTo = null): void
 
 function page_head(string $title, string $actions = '', string $sub = ''): void
 {
+    $title = Sacco::wording($title); $sub = Sacco::wording($sub);
     $words = explode(' ', trim($title)); $last = count($words) > 1 ? array_pop($words) : null;
     $h1 = $last === null ? e($title) : e(implode(' ', $words)) . ' <span class="accent">' . e($last) . '</span>';
     echo '<div class="page-head"><div><h1>' . $h1 . '</h1>' . ($sub ? '<p class="sub">' . e($sub) . '</p>' : '') . '</div><div class="actions">' . $actions . '</div></div>';
@@ -54,7 +55,7 @@ function page_head(string $title, string $actions = '', string $sub = ''): void
 
 function btn(string $label, string $href, string $cls = ''): string
 {
-    return '<a class="btn ' . $cls . '" href="' . e($href) . '">' . e($label) . '</a>';
+    return '<a class="btn ' . $cls . '" href="' . e($href) . '">' . e(Sacco::wording($label)) . '</a>';
 }
 
 function form_open(?string $action = null, array $o = []): void
@@ -75,6 +76,8 @@ function form_close(): void { echo '</form>'; }
 function field(string $name, string $label, array $o = []): void
 {
     $type = $o['type'] ?? 'text';
+    $label = Sacco::wording($label);
+    foreach (['help', 'placeholder'] as $k) if (isset($o[$k])) $o[$k] = Sacco::wording($o[$k]);
     $val = old($name, $o['value'] ?? '');
     $req = !empty($o['required']) ? ' required' : '';
     $attrs = $o['attrs'] ?? '';
@@ -116,12 +119,12 @@ function decision_form(string $action, array $hidden = [], string $verify = 'Ver
 
 function submit_btn(string $label = 'Save', string $cls = 'primary', string $attrs = ''): void
 {
-    echo '<button type="submit" class="btn ' . $cls . '" ' . $attrs . '>' . e($label) . '</button>';
+    echo '<button type="submit" class="btn ' . $cls . '" ' . $attrs . '>' . e(Sacco::wording($label)) . '</button>';
 }
 
 function kpi(string $label, $value, string $sub = '', string $tone = ''): string
 {
-    return '<div class="kpi ' . $tone . '"><div class="kl">' . e($label) . '</div><div class="kv">' . $value . '</div>' . ($sub ? '<div class="ks">' . e($sub) . '</div>' : '') . '</div>';
+    return '<div class="kpi ' . $tone . '"><div class="kl">' . e(Sacco::wording($label)) . '</div><div class="kv">' . $value . '</div>' . ($sub ? '<div class="ks">' . e(Sacco::wording($sub)) . '</div>' : '') . '</div>';
 }
 
 /**
@@ -140,7 +143,7 @@ function data_table(array $cols, array $rows, array $opts = []): void
         $c = is_array($c) ? $c : [$c];
         $norm[$k] = ['label' => $c[0], 'fmt' => $c[1] ?? 'text', 'class' => $c[2] ?? ''];
         if (in_array($norm[$k]['fmt'], ['money', 'num'], true) && !str_contains($norm[$k]['class'], 'r')) $norm[$k]['class'] .= ' r';
-        echo '<th class="' . e(trim($norm[$k]['class'])) . '">' . e($c[0]) . '</th>';
+        echo '<th class="' . e(trim($norm[$k]['class'])) . '">' . e(Sacco::wording((string)$c[0])) . '</th>';
     }
     echo '</tr></thead><tbody>';
     $tot = []; $subTot = []; $current = null; $inGroup = 0;
@@ -202,7 +205,7 @@ function desc_list(array $pairs, int $cols = 3): void
     echo '<dl class="dl c' . $cols . '">';
     foreach ($pairs as $k => $v) {
         if ($v === null || $v === '') $v = '<span class="muted">—</span>'; // plain text is escaped by caller via e() or html
-        echo '<div><dt>' . e($k) . '</dt><dd>' . $v . '</dd></div>';
+        echo '<div><dt>' . e(Sacco::wording((string)$k)) . '</dt><dd>' . $v . '</dd></div>';
     }
     echo '</dl>';
 }
@@ -213,7 +216,7 @@ function tabs(array $tabs, string $current, string $param = 'tab', array $extra 
     foreach ($tabs as $k => $label) {
         $q = $_GET;
         $q[$param] = $k;
-        echo '<a class="' . ($k === $current ? 'on' : '') . '" href="?' . e(http_build_query($q)) . '">' . e($label) . '</a>';
+        echo '<a class="' . ($k === $current ? 'on' : '') . '" href="?' . e(http_build_query($q)) . '">' . e(Sacco::wording($label)) . '</a>';
     }
     echo '</nav>';
 }
@@ -341,7 +344,7 @@ function route_icon(string $key): string
 {
     return ['home' => 'layers', 'moduleaccess' => 'key', 'dashboard' => 'home', 'inbox' => 'inbox', 'compliance' => 'trend', 'search' => 'search', 'clients' => 'users', 'guarantors' => 'user', 'loans' => 'clipboard', 'assessment' => 'search', 'approvals' => 'check',
         'disbursements' => 'dollar', 'securities' => 'shield', 'schedules' => 'calendar', 'payments' => 'card', 'receipts' => 'file', 'portfolio' => 'briefcase', 'arrears' => 'alert', 'till' => 'clock',
-        'start' => 'clipboard', 'roles' => 'shield', 'approvalrights' => 'check', 'organisations' => 'building', 'cashbook' => 'layers', 'ledger' => 'clipboard', 'eod' => 'calendar', 'eodsys' => 'calendar', 'reports' => 'bar', 'reportaccess' => 'key', 'locations' => 'building', 'products' => 'clipboard', 'sms' => 'inbox', 'bankrecon' => 'layers', 'channels' => 'card', 'process' => 'users', 'importexport' => 'download', 'audit' => 'eye', 'users' => 'users', 'branches' => 'building', 'settings' => 'settings',
+        'savings' => 'dollar', 'start' => 'clipboard', 'roles' => 'shield', 'approvalrights' => 'check', 'organisations' => 'building', 'cashbook' => 'layers', 'ledger' => 'clipboard', 'eod' => 'calendar', 'eodsys' => 'calendar', 'reports' => 'bar', 'reportaccess' => 'key', 'locations' => 'building', 'products' => 'clipboard', 'sms' => 'inbox', 'bankrecon' => 'layers', 'channels' => 'card', 'process' => 'users', 'importexport' => 'download', 'audit' => 'eye', 'users' => 'users', 'branches' => 'building', 'settings' => 'settings',
         'backup' => 'database', 'security' => 'lock', 'system' => 'activity', 'account' => 'user', 'mfa' => 'key'][$key] ?? 'file';
 }
 
