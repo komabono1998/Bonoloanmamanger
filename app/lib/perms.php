@@ -173,6 +173,8 @@ function report_allowed(string $id): bool
  * may actually open is still decided by the permission on each screen.
  */
 const MODULE_DUTIES = [
+    'Members' => 'client.manage',                 // SACCOs only
+    'Savings' => 'savings.post|savings.reverse',  // SACCOs only
     'Lending' => 'client.manage|loan.create|loan.assess|loan.approve|loan.disburse|loan.disburse.authorize',
     'Collections' => 'payment.record|payment.reverse|portfolio.view|savings.post',
     'Cash' => 'till.use|till.reconcile|expense.create|expense.approve|gl.view|eod.approve',
@@ -186,10 +188,16 @@ function module_default(array $perms, string $group): bool
     return !isset(MODULE_DUTIES[$group]) || (bool)array_intersect(explode('|', MODULE_DUTIES[$group]), $perms);
 }
 
+/** A SACCO has different modules from a microfinance institution, so each kind keeps its own choices. */
+function module_config_key(): string
+{
+    return Sacco::enabled() ? 'role_modules_sacco' : 'role_modules';
+}
+
 /** The administrator's choices (Administration > Module access): role => [modules shown]. Roles not listed follow the standard rule. */
 function module_config(): array
 {
-    $c = json_decode(setting('role_modules'), true);
+    $c = json_decode(setting(module_config_key()), true);
     return is_array($c) ? $c : [];
 }
 

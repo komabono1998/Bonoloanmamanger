@@ -132,13 +132,13 @@ $stages = Workflow::stages($loan);
 echo '<div class="card wf-card"><div class="card-h"><h2>Application workflow</h2><span class="muted">Application ID ' . e($loan['loan_no']) . ' · version ' . (int)$loan['app_version'] . '</span></div><ol class="wf">';
 foreach ($stages as $s) {
     $mark = ['done' => '&#10003;', 'na' => 'N/A', 'stopped' => '&#10005;', 'returned' => '&#8630;'][$s['state']] ?? $s['no'];
-    echo '<li class="wf-s ' . e($s['state']) . '" title="' . e(trim($s['name'] . ($s['note'] ? ' - ' . $s['note'] : ''))) . '"><span class="wf-n">' . $mark . '</span><span class="wf-t">' . e($s['name']) . '</span></li>';
+    echo '<li class="wf-s ' . e($s['state']) . '" title="' . e(trim(Sacco::wording($s['name']) . ($s['note'] ? ' - ' . $s['note'] : ''))) . '"><span class="wf-n">' . $mark . '</span><span class="wf-t">' . e(Sacco::wording($s['name'])) . '</span></li>';
 }
 echo '</ol>';
 $open = in_array($st, ['Draft', 'Submitted', 'Under Review', 'Returned for Correction'], true);
 foreach ($stages as $s) {
     if (!in_array($s['state'], ['current', 'blocked', 'returned'], true) || !$s['issues']) continue;
-    echo '<div class="wf-issues ' . ($s['state'] === 'blocked' ? 'bad' : 'warn') . '"><b>Stage ' . (int)$s['no'] . ' &middot; ' . e($s['name']) . '</b><ul>';
+    echo '<div class="wf-issues ' . ($s['state'] === 'blocked' ? 'bad' : 'warn') . '"><b>Stage ' . (int)$s['no'] . ' &middot; ' . e(Sacco::wording($s['name'])) . '</b><ul>';
     foreach ($s['issues'] as $m) echo '<li>' . e($m) . '</li>';
     echo '</ul>';
     $key = [3 => 'guarantors', 4 => 'collateral'][$s['no']] ?? null;
@@ -204,7 +204,7 @@ if ($tab === 'overview') {
     desc_list(['Monthly income' => ugx($cap['income']), 'Monthly expenses' => ugx($cap['expenses']), 'Monthly obligations (from the assessment)' => ugx($cap['obligations']), 'Monthly surplus' => '<b>' . ugx($cap['surplus']) . '</b>',
         'Total to repay' => ugx($cap['total']) . ' (interest ' . ugx($cap['interest']) . ')', 'Monthly instalment (equivalent)' => '<b>' . ugx($cap['instalment']) . '</b>',
         'Surplus covers the instalment' => $cap['income'] > 0 ? $cap['cover'] . ' times' : '—', 'Instalment as % of income' => $cap['burden'] === null ? '—' : $cap['burden'] . '%'], 2);
-    echo '<p class="muted">Strong: surplus covers the instalment 1.5 times or more. Adequate: 1 to 1.5 times. Insufficient: below 1 time, so the client could not repay from income alone.</p></div>';
+    echo '<p class="muted">' . Sacco::wording('Strong: surplus covers the instalment 1.5 times or more. Adequate: 1 to 1.5 times. Insufficient: below 1 time, so the client could not repay from income alone.') . '</p></div>';
 
     if ($st === 'Approved') {
         $exp = Loans::offerExpired($loan);

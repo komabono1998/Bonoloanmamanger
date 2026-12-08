@@ -18,12 +18,12 @@ function doc_biz(string $heading, string $sub = ''): void
 function kv(array $pairs): string
 {
     $o = '<div class="kv2">';
-    foreach ($pairs as $k => $v) $o .= '<div><b>' . e($k) . '</b> ' . ($v === '' || $v === null ? '—' : e($v)) . '</div>';
+    foreach ($pairs as $k => $v) $o .= '<div><b>' . e(Sacco::wording((string)$k)) . '</b> ' . ($v === '' || $v === null ? '—' : e($v)) . '</div>';
     return $o . '</div>';
 }
 function sigs(array $labels): string
 {
-    return '<div class="sig">' . implode('', array_map(fn($l) => '<div>' . e($l) . '</div>', $labels)) . '</div>';
+    return '<div class="sig">' . implode('', array_map(fn($l) => '<div>' . e(Sacco::wording($l)) . '</div>', $labels)) . '</div>';
 }
 
 switch ($doc) {
@@ -132,13 +132,13 @@ switch ($doc) {
         audit('Client statement generated', 'Documents', 'client', $id, null, $c['client_no']);
         $tt = Clients::totals($id);
         $tr = Clients::transactions($id);
-        doc_head('Client statement ' . $c['client_no']);
-        echo '<div class="doc">'; doc_biz('CLIENT ACCOUNT STATEMENT', $c['client_no'] . ' · as at business date ' . fmt_date(reporting_date()));
+        doc_head(Sacco::wording('Client statement') . ' ' . $c['client_no']);
+        echo '<div class="doc">'; doc_biz(Sacco::wording('CLIENT ACCOUNT STATEMENT'), $c['client_no'] . ' · as at business date ' . fmt_date(reporting_date()));
         echo kv(['Client' => $c['full_name'] . ' (' . $c['client_no'] . ')', 'Phone' => $c['phone'], 'Status' => Clients::state($c), 'Total borrowed' => ugx($tt['borrowed']), 'Total repaid' => ugx($tt['repaid']), 'Outstanding' => ugx($tt['outstanding'])]);
         echo '<table><tr><th>Date</th><th>Loan</th><th>Description</th><th>Component</th><th class="r">Charged</th><th class="r">Paid / waived</th><th class="r">Balance</th></tr>';
         foreach ($tr as $e) echo '<tr><td>' . e(fmt_date($e['entry_date'])) . '</td><td>' . e($e['loan_no']) . '</td><td>' . e($e['description'] ?: $e['type']) . '</td><td>' . e($e['component']) . '</td><td class="r">' . ($e['debit'] ? num($e['debit']) : '') . '</td><td class="r">' . ($e['credit'] ? num($e['credit']) : '') . '</td><td class="r">' . num($e['balance']) . '</td></tr>';
         if (!$tr) echo '<tr><td colspan="7">No transactions yet.</td></tr>';
-        echo '</table><p class="muted">Balance is what the client owed after each entry. Penalties are shown as charged.</p>' . sigs(['Prepared by', 'Authorized officer']);
+        echo '</table><p class="muted">' . Sacco::wording('Balance is what the client owed after each entry.') . ' Penalties are shown as charged.</p>' . sigs(['Prepared by', 'Authorized officer']);
         echo '</div>';
         doc_foot();
         break;
@@ -155,7 +155,7 @@ switch ($doc) {
         foreach ($ds['by_method'] as $r) echo '<tr><td>' . e($r['method']) . '</td><td class="r">' . (int)$r['n'] . '</td><td class="r">' . num($r['amount']) . '</td></tr>';
         echo '</table><h2>What the money paid off</h2><table><tr><th>Component</th><th class="r">Amount</th></tr>';
         foreach ($ds['by_component'] as $r) echo '<tr><td>' . e(ucfirst($r['component'])) . '</td><td class="r">' . num($r['amount']) . '</td></tr>';
-        echo '</table><h2>Receipts</h2><table><tr><th>Receipt</th><th>Loan</th><th>Client</th><th>Method</th><th>Reference</th><th class="r">Amount</th></tr>';
+        echo '</table><h2>Receipts</h2><table><tr><th>Receipt</th><th>Loan</th><th>' . Sacco::wording('Client') . '</th><th>Method</th><th>Reference</th><th class="r">Amount</th></tr>';
         foreach ($ds['list'] as $r) echo '<tr><td>' . e($r['receipt_no']) . '</td><td>' . e($r['loan_no']) . '</td><td>' . e($r['full_name']) . '</td><td>' . e($r['method']) . '</td><td>' . e((string)$r['reference']) . '</td><td class="r">' . num($r['amount']) . '</td></tr>';
         echo '<tr><th colspan="5">Total</th><th class="r">' . num((int)$ds['total']['amount']) . '</th></tr></table>' . sigs(['Prepared by', 'Checked by']) . '</div>';
         doc_foot();
@@ -217,7 +217,7 @@ switch ($doc) {
             . '<tr><td>Less inspection fee</td><td class="r">' . num($d['inspection_fee']) . '</td></tr>'
             . '<tr><td>Less insurance deduction</td><td class="r">' . num($d['insurance_fee']) . '</td></tr>'
             . '<tr><td>Less other authorized deductions</td><td class="r">' . num($oth) . '</td></tr>'
-            . '<tr><th>NET AMOUNT RECEIVED BY THE CLIENT</th><th class="r">' . num($d['net_amount']) . '</th></tr></table><p><i>' . e(amount_in_words((int)$d['net_amount'])) . '</i></p>';
+            . '<tr><th>' . Sacco::wording('NET AMOUNT RECEIVED BY THE CLIENT') . '</th><th class="r">' . num($d['net_amount']) . '</th></tr></table><p><i>' . e(amount_in_words((int)$d['net_amount'])) . '</i></p>';
         if ($isRec) echo '<p>Loan interest of ' . e(bp_to_pct((int)$d['rate_bp'])) . '% a month (' . e($d['interest_method'] === 'flat' ? 'flat' : $d['interest_method']) . '), repayable over ' . (int)$d['period_months'] . ' month(s), final payment due ' . e(fmt_date($d['due_date'])) . '. The repayment schedule is attached to the loan file.</p>'
             . '<p>I confirm that I have received the net amount shown above on ' . e(fmt_date($d['disbursement_date'])) . '.</p>' . sigs(['Client signature & date', 'Received for the institution']) . '</div>';
         else echo '<p>I acknowledge receipt of the net amount above and accept the loan terms.</p>' . sigs(['Client signature & date', 'Cashier / disbursing officer', 'Authorizing manager']) . '</div>';
@@ -256,7 +256,7 @@ switch ($doc) {
         $ss = rows("SELECT s.*, l.loan_no, c.full_name FROM securities s JOIN loans l ON l.id = s.loan_id JOIN clients c ON c.id = s.client_id WHERE " . branch_scope('l.branch_id') . " ORDER BY s.security_no");
         doc_head('Security register');
         echo '<div class="doc" style="max-width:1000px">'; doc_biz('SECURITY & COLLATERAL REGISTER', 'As at ' . fmt_date(reporting_date()));
-        echo '<table><tr><th>ID</th><th>Loan</th><th>Client</th><th>Type</th><th>Description</th><th>Serial</th><th>Owner</th><th class="r">Est. value</th><th>Stored at</th><th>Status</th></tr>';
+        echo '<table><tr><th>ID</th><th>Loan</th><th>' . Sacco::wording('Client') . '</th><th>Type</th><th>Description</th><th>Serial</th><th>Owner</th><th class="r">Est. value</th><th>Stored at</th><th>Status</th></tr>';
         foreach ($ss as $s) echo '<tr><td>' . e($s['security_no']) . '</td><td>' . e($s['loan_no']) . '</td><td>' . e($s['full_name']) . '</td><td>' . e($s['type']) . '</td><td>' . e($s['description']) . '</td><td>' . e($s['serial_no']) . '</td><td>' . e($s['owner_type']) . '</td><td class="r">' . num($s['est_value']) . '</td><td>' . e($s['storage_location']) . '</td><td>' . e($s['status']) . '</td></tr>';
         echo '</table></div>';
         doc_foot();

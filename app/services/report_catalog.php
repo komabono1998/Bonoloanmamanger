@@ -178,14 +178,15 @@ final class ReportCatalog
 
     public static function all(): array
     {
-        static $c = null;
-        if ($c !== null) return $c;
+        static $made = [];
+        $kind = Sacco::enabled() ? 'sacco' : 'mf';   // a SACCO reads "member" in titles and descriptions
+        if (isset($made[$kind])) return $made[$kind];
         $c = [];
         foreach (self::defs() as $id => [$title, $info, $engine, $filters, $note]) {
             $cat = match (substr($id, 0, 2)) { 'LP' => 'A', 'CL' => 'B', 'LA' => 'C', 'CR' => 'D', 'AR' => 'E', 'FN' => 'F', 'EO' => 'G', 'BP' => 'H', 'GC' => 'I', 'MR' => 'J', 'AU' => 'K', 'DO' => 'L' };
-            $c[$id] = ['id' => $id, 'cat' => $cat, 'title' => $title, 'info' => $info, 'engine' => $engine, 'filters' => $filters, 'note' => $note, 'available' => $engine !== null];
+            $c[$id] = ['id' => $id, 'cat' => $cat, 'title' => Sacco::wording($title), 'info' => Sacco::wording($info), 'engine' => $engine, 'filters' => $filters, 'note' => $note, 'available' => $engine !== null];
         }
-        return $c;
+        return $made[$kind] = $c;
     }
 
     public static function get(string $id): ?array { return self::all()[strtoupper($id)] ?? null; }

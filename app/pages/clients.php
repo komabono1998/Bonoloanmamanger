@@ -154,7 +154,7 @@ if ($a === 'new' || $a === 'edit') {
     field('kin_relationship', 'Relationship', ['type' => 'select', 'options' => array_combine(Clients::KIN, Clients::KIN), 'blank' => true, 'value' => $v('kin_relationship')]);
     field('kin_phone', 'Phone', ['type' => 'tel', 'value' => $v('kin_phone')]);
     field('kin_address', 'Address', ['value' => $v('kin_address'), 'span' => 4]);
-    echo '<h3 class="full">Emergency contact <small class="muted">(someone other than the next of kin, who can be reached if the client cannot)</small></h3>';
+    echo '<h3 class="full">Emergency contact <small class="muted">' . Sacco::wording('(someone other than the next of kin, who can be reached if the client cannot)') . '</small></h3>';
     field('emergency_name', 'Full name', ['value' => $v('emergency_name'), 'span' => 2]);
     field('emergency_relationship', 'Relationship', ['type' => 'select', 'options' => array_combine(Clients::KIN, Clients::KIN), 'blank' => true, 'value' => $v('emergency_relationship')]);
     field('emergency_phone', 'Phone', ['type' => 'tel', 'value' => $v('emergency_phone')]);

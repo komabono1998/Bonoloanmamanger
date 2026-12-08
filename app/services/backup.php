@@ -141,12 +141,17 @@ final class Backup
     private static function backupFiles(string $dbBackupName): string
     {
         try {
-            $src = Storage::localRoot();
-            if (!is_dir($src) || !count(glob($src . '/*') ?: [])) return 'no uploaded files to archive';
+            // only this organisation's own files: they sit directly in its folder. Sub-folders belong to other organisations and must never
+            // end up in this one's backup, and backups kept in the same folder must not be archived into the next one.
+            $files = [];
+            foreach (glob(Storage::localRoot() . '/*') ?: [] as $f) {
+                if (is_file($f) && !preg_match('~^(loanbridge|bono)_.*\.(tar|sqlite|dump)$~', basename($f))) $files[basename($f)] = $f;
+            }
+            if (!$files) return 'no uploaded files to archive';
             $tar = self::dir() . '/' . preg_replace('/\.(sqlite|dump)$/', '', $dbBackupName) . '_files.tar';
             $ph = new PharData($tar);
-            $ph->buildFromDirectory($src);
-            $n = count(new RecursiveIteratorIterator($ph));
+            $ph->buildFromIterator(new ArrayIterator($files));
+            $n = count($files);
             return "files archived ($n)";
         } catch (Throwable $e) {
             return 'file archive failed: ' . $e->getMessage();

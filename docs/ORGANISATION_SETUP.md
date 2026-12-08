@@ -19,7 +19,8 @@ Choose the **type of institution** when you create your organisation (or later u
 
 A **SACCO** additionally gets:
 - **Members** instead of clients on the screens.
-- **Savings & Shares** (Collections module): deposits, withdrawals, share purchases and refunds, each member's statement, and totals. Cash goes through the cashier's open till; mobile money and bank need a reference.
+- **Its own modules**: Members, Savings & Shares, Member Loans, Loan Repayments, then Cash & Accounting, Reports and Administration. Each has its own dashboard, and Administration → Module Access decides which roles see which.
+- **Savings & Shares**: deposits, withdrawals, share purchases and refunds, each member's statement, and totals. Cash goes through the cashier's open till; mobile money and bank need a reference.
 - **Lending rules** under Settings → SACCO savings & lending: borrow up to so many times savings (and shares), minimum shares, months of membership, minimum balance, and holding back the savings that secure a loan.
 - **Balances brought forward**: a supervisor enters each member's savings and shares from the old books. Enter the SACCO's cash and bank opening balances as well, so the books agree.
 

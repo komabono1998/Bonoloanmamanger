@@ -79,8 +79,7 @@ $ROUTES = [
     'export'        => ['export', null, null, null],
 ];
 
-if (!Sacco::enabled()) unset($ROUTES['savings']);
-else foreach ($ROUTES as $k => $r) if ($r[3] !== null) $ROUTES[$k][3] = Sacco::wording($r[3]);
+$ROUTES = Sacco::arrange($ROUTES);   // a SACCO has its own modules and wording
 
 $page = preg_replace('/[^a-z_]/', '', (string)($_GET['p'] ?? 'dashboard')) ?: 'dashboard';
 $layout = 'app';

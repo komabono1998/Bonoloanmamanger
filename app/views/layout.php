@@ -10,7 +10,7 @@ if (is_installed() && user()) {
         $notifN = Notify::unread();
     } catch (Throwable $e) {}
 }
-$pageTitle = ($title ? $title . ' · ' : '') . (is_installed() && (user() || tenant() || !(Tenancy::enabled() || Tenancy::all()) || $page !== 'login') ? business_name() : 'Loan Bridge');
+$pageTitle = ($title ? Sacco::wording($title) . ' · ' : '') . (is_installed() && (user() || tenant() || !(Tenancy::enabled() || Tenancy::all()) || $page !== 'login') ? business_name() : 'Loan Bridge');
 $curBranch = (is_installed() && user()) ? branch_id() : 0;
 $business = can_any('client.view|loan.view|payment.view|eod.view|till.use');
 $locked = is_installed() && user() && password_change_locked();   // only when the grace period is over, the password expired or the policy is "lock"
@@ -44,7 +44,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
   foreach ([['client.manage', 'clients', ['a' => 'new'], 'New client', 'user-plus'], ['loan.create', 'loans', ['a' => 'new'], 'New loan application', 'clipboard'], ['payment.record', 'payments', [], 'Receive payment', 'card'],
             ['till.use', 'till', [], 'Open / use till', 'clock'], ['expense.create', 'cashbook', [], 'Record expense', 'layers'], ['user.manage', 'users', ['a' => 'new'], 'New user', 'users'],
             ['branch.manage', 'branches', ['a' => 'new'], 'New branch', 'building'], ['report.view', 'reports', [], 'Reports', 'bar'], ['settings.manage', 'settings', ['tab' => 'business'], 'Institution profile', 'settings']] as [$qp, $qk, $qa, $ql, $qi])
-      if (can($qp)) $quick[] = [$qk, $qa, $ql, $qi];
+      if (can($qp)) $quick[] = [$qk, $qa, Sacco::wording($ql), $qi];
   $canSearch = can_any('client.view|loan.view|payment.view');
   ?>
   <div class="shell">
@@ -59,7 +59,8 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
         <?php if (!$locked): ?><a class="nav-link<?= $page === 'home' ? ' on' : '' ?>" href="<?= e(url('home')) ?>"><?= icon('layers', 18) ?><span>All modules</span></a><?php endif; ?>
         <?php
         // inside a module the menu shows only that module's screens; "All modules" switches
-        $modOf = ['lending' => 'Lending', 'collections' => 'Collections', 'cash' => 'Cash', 'admin' => 'Administration'];
+        $modKeys = ['Lending' => 'lending', 'Collections' => 'collections', 'Cash' => 'cash', 'Administration' => 'admin'] + (Sacco::enabled() ? ['Members' => 'members', 'Savings' => 'savings'] : []);
+        $modOf = array_flip($modKeys);
         $curGroup = $page === 'module' ? ($modOf[(string)get('m')] ?? null) : (in_array($page, ['loan', 'guarantors'], true) ? 'Lending' : ($ROUTES[$page][2] ?? null));
         // a role that does not run the Administration module still gets its own oversight screens (audit trail, branch settings ...)
         $groupOf = fn(?string $g) => $g === 'Administration' && !module_open($g) ? 'Oversight' : $g;
@@ -74,9 +75,9 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
             $groups[$group][] = [$key, $label];
         }
         foreach ($groups as $g => $items): ?>
-          <?php $mk = ['Lending' => 'lending', 'Collections' => 'collections', 'Cash' => 'cash', 'Administration' => 'admin'][$g] ?? null; ?>
-          <?php if ($mk && !$locked): ?><a class="nav-group nav-mod<?= $page === 'module' && get('m') === $mk ? ' on' : '' ?>" href="<?= e(url('module', ['m' => $mk])) ?>" title="<?= e($g) ?> overview"><?= e($g) ?> <?= icon('chevron', 11) ?></a>
-          <?php else: ?><div class="nav-group"><?= e($g) ?></div><?php endif; ?>
+          <?php $mk = $modKeys[$g] ?? null; ?>
+          <?php if ($mk && !$locked): ?><a class="nav-group nav-mod<?= $page === 'module' && get('m') === $mk ? ' on' : '' ?>" href="<?= e(url('module', ['m' => $mk])) ?>" title="<?= e(Sacco::groupLabel($g)) ?> overview"><?= e(Sacco::groupLabel($g)) ?> <?= icon('chevron', 11) ?></a>
+          <?php else: ?><div class="nav-group"><?= e(Sacco::groupLabel($g)) ?></div><?php endif; ?>
           <?php foreach ($items as [$key, $label]):
               $on = $page === $key || ($page === 'loan' && $key === 'loans') ? ' on' : ''; ?>
             <?php if ($locked): ?><span class="nav-link disabled" title="Choose a new password first"><?= icon(route_icon($key), 18) ?><span><?= e($label) ?></span></span><?php continue; endif; ?>
@@ -149,7 +150,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
     </div>
   </div>
   <?php if (!$locked):
-      $bn = [['home', 'Home', 'home']]; $want = ['clients' => 'Clients', 'loans' => 'Loans', 'payments' => 'Payments', 'till' => 'Till', 'inbox' => 'Approvals', 'reports' => 'Reports', 'users' => 'Users', 'settings' => 'Settings'];
+      $bn = [['home', 'Home', 'home']]; $want = ['clients' => Sacco::wording('Clients'), 'loans' => 'Loans', 'payments' => 'Payments', 'till' => 'Till', 'inbox' => 'Approvals', 'reports' => 'Reports', 'users' => 'Users', 'settings' => 'Settings'];
       if (!empty($curGroup) && $curGroup !== 'Oversight' && module_open($curGroup)) { $want = []; foreach ($ROUTES as $k => $r) if ($r[2] === $curGroup) $want[$k] = explode(' ', str_replace(['Loan ', 'My '], '', (string)$r[3]))[0]; }
       foreach ($want as $k => $lbl) { if (count($bn) >= 4) break; if (isset($ROUTES[$k]) && (!$ROUTES[$k][1] || can_any($ROUTES[$k][1]))) $bn[] = [$k, $lbl, route_icon($k)]; }
   ?>

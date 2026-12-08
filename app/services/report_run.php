@@ -66,6 +66,7 @@ final class ReportRun
     {
         $rep = ReportEngines::run($def['engine'], ['from' => $p['from'], 'to' => $p['to'], 'officer' => $p['officer'], 'cashier' => $p['cashier'], 'method' => $p['method'],
             'client' => $p['client'], 'branch' => $p['branch'], 'loan' => $p['loan'], 'days' => $p['days'], 'view' => $p['view']]);
+        foreach ($rep['cols'] as $k => $c) { if (is_array($c)) $rep['cols'][$k][0] = Sacco::wording((string)$c[0]); else $rep['cols'][$k] = Sacco::wording((string)$c); }
         $cols = $rep['cols']; $rows = $rep['rows']; $total = count($rows);
         $fmt = fn(string $k) => is_array($cols[$k] ?? null) ? ($cols[$k][1] ?? 'text') : 'text';
         $amountCol = null; foreach (self::AMOUNT_COLS as $k) if (isset($cols[$k]) && in_array($fmt($k), ['money', 'num'], true)) { $amountCol = $k; break; }

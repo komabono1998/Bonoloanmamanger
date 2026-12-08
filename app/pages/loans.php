@@ -34,16 +34,16 @@ if ($a === 'new' || $a === 'edit') {
     form_open(url('loans', ['a' => 'save', 'id' => $id ?: '']), ['attrs' => 'data-cap="' . e(json_encode($capCfg)) . '"']);
     $v = fn($k, $d = '') => $l[$k] ?? $d;
     if ($a === 'edit') {
-        echo '<div class="fld span2"><label>Client</label><div style="padding:.5rem 0;font-weight:600">' . e($l['client_name']) . ' · ' . e($l['client_no']) . '</div></div>';
+        echo '<div class="fld span2"><label>' . Sacco::wording('Client') . '</label><div style="padding:.5rem 0;font-weight:600">' . e($l['client_name']) . ' · ' . e($l['client_no']) . '</div></div>';
         field('client_id', '', ['type' => 'hidden', 'value' => $cid]);
     } else {
-        echo '<div class="fld span4 client-pick" data-lookup="' . e(url('clientlookup')) . '"><label for="client_q">Client <b class="req">*</b></label>';
+        echo '<div class="fld span4 client-pick" data-lookup="' . e(url('clientlookup')) . '"><label for="client_q">' . Sacco::wording('Client') . ' <b class="req">*</b></label>';
         if ($client) {
             echo '<div class="client-chosen"><div><b>' . e($client['full_name']) . '</b> &middot; ' . e($client['client_no']) . ' &middot; ' . e($client['phone']) . ' &middot; ' . badge($client['status']) . ' KYC ' . badge($client['kyc_status']) . '</div>'
-                . '<a class="btn sm" href="' . e(url('loans', ['a' => 'new'])) . '">Choose a different client</a></div>';
+                . '<a class="btn sm" href="' . e(url('loans', ['a' => 'new'])) . '">' . Sacco::wording('Choose a different client') . '</a></div>';
         } else {
-            echo '<input type="search" id="client_q" data-client-q autocomplete="off" placeholder="Search an existing client by name, phone, client ID or NIN…"><div class="client-results" data-client-results hidden></div>'
-                . '<small>Attach an existing client here. Not registered yet? ' . (can('client.manage') ? '<a href="' . e(url('clients', ['a' => 'new'])) . '">Register a new client</a> first, then return.' : 'Ask for the client to be registered first.') . '</small>';
+            echo '<input type="search" id="client_q" data-client-q autocomplete="off" placeholder="' . e(Sacco::wording('Search an existing client by name, phone, client ID or NIN…')) . '"><div class="client-results" data-client-results hidden></div>'
+                . '<small>' . Sacco::wording('Attach an existing client here.') . ' Not registered yet? ' . (can('client.manage') ? '<a href="' . e(url('clients', ['a' => 'new'])) . '">' . Sacco::wording('Register a new client') . '</a> first, then return.' : Sacco::wording('Ask for the client to be registered first.')) . '</small>';
         }
         echo '<input type="hidden" name="client_id" value="' . (int)$cid . '"></div>';
     }

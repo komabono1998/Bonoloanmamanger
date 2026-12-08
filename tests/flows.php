@@ -14,6 +14,7 @@ $base = $argv[1] ?? 'http://127.0.0.1:8097';
 $adminUser = $argv[2] ?? 'siteadmin'; $adminPass = $argv[3] ?? 'Admin-pass-2026x';
 $sfx = '_' . substr(md5((string)microtime(true)), 0, 4);
 $TEMP = 'Temp-pass-2026x'; $NEW = 'Brand-new-pass-77a';
+$SACCO = (bool)getenv('FLOW_SACCO');   // the database was made with FLOW_SACCO=1: savings and shares are checked along the way
 $pass = 0; $fail = 0; $failures = [];
 function step(string $name, bool $ok, string $info = ''): void
 {
@@ -77,7 +78,7 @@ $lo->get($lo->url('guarantors', ['a' => 'new']));
 $lo->submit('a=save', ['surname' => 'Guarantor', 'first_name' => 'Flow', 'phone' => '07' . rand(10000000, 99999999), 'nin' => 'CF' . rand(10000000, 99999999) . 'GG', 'address' => 'Gulu', 'gender' => 'Male']);
 step('register a guarantor', flashOk($lo, 'egistered') || flashOk($lo, 'saved') || flashOk($lo), info($lo));
 $lo->get($lo->url('loans', ['a' => 'new']));
-step('the new application offers a search to attach an existing client', str_contains($lo->body, 'data-client-q') && str_contains($lo->body, 'Attach an existing client'), info($lo));
+step('the new application offers a search to attach an existing client', str_contains($lo->body, 'data-client-q') && str_contains($lo->body, $SACCO ? 'Attach an existing member' : 'Attach an existing client'), info($lo));
 $cl = json_decode($lo->get($lo->url('clientlookup', ['q' => 'Flow Client'])), true);
 step('the client search finds the existing client', is_array($cl) && count($cl) >= 1 && str_contains($cl[0]['name'], 'Flow Client') && str_contains($cl[0]['url'], 'client_id='), json_encode($cl));
 $dist = json_decode($lo->get($lo->url('geo', ['level' => 'district'])), true);
@@ -126,6 +127,27 @@ step('the Branch Manager verifies the client KYC profile', flashOk($bmk, 'verifi
 @unlink($kycPng);
 $lo->get($lo->url('loan', ['id' => $loanId]));
 step('the tracker now shows the KYC stage complete', str_contains($lo->body, 'wf-s done'), info($lo));
+if ($SACCO) {
+    echo "\n== SACCO: savings, shares and the borrowing limit\n";
+    $admin->get($admin->url('settings', ['tab' => 'sacco']));
+    $admin->submitByField('sacco_loan_multiplier', ['sacco_loan_multiplier' => '3']);
+    step('the administrator sets members to borrow up to 3 times their money', flashOk($admin), info($admin));
+    $cs = $W['fcash' . $sfx];
+    $take = function (Web $w, string $what, string $amount, string $method, string $ref = '') use ($clientId) {
+        $w->get($w->url('savings', ['id' => $clientId]));
+        $w->submit('a=post', ['what' => $what, 'amount' => $amount, 'method' => $method, 'reference' => $ref]);
+    };
+    $take($cs, 'savings:deposit', '200,000', 'Mobile Money', 'MM-S1' . $sfx);
+    step('the cashier records a savings deposit by mobile money', flashOk($cs, 'recorded'), info($cs));
+    $lo->get($lo->url('loan', ['id' => $loanId]));
+    $lo->submit('a=submit');
+    step('a loan above the member\'s limit cannot be submitted', str_contains($lo->flashText(), 'above the member'), info($lo));
+    $take($cs, 'shares:deposit', '150,000', 'Mobile Money', 'MM-S2' . $sfx);
+    step('the member buys shares', flashOk($cs, 'recorded'), info($cs));
+    $take($cs, 'savings:deposit', '10,000', 'Mobile Money', 'MM-S2' . $sfx);
+    step('the same mobile money reference cannot be used twice', str_contains($cs->flashText(), 'already been recorded'), info($cs));
+    $lo->get($lo->url('loan', ['id' => $loanId]));
+}
 $lo->submit('a=submit');
 step('submit the application for review', flashOk($lo), info($lo));
 $lo->get($lo->url('assessment', ['id' => $loanId]));
@@ -206,6 +228,33 @@ foreach (['sessions', 'transfers', 'movements'] as $tb) { $cash->get($cash->url(
 $cash->get($cash->url('cashbook', ['tab' => 'new']));
 $cash->submit('a=add', ['description' => 'Stationery', 'amount' => '20,000', 'method' => 'Cash', 'category_id' => (string)$cash->optionValue('Stationery')]);
 step('record a small expense', flashOk($cash), info($cash));
+if ($SACCO) {
+    echo "\n== SACCO: cash savings through the till\n";
+    $tillNow = function () use ($cash): int { $cash->get($cash->url('till')); preg_match('~Expected[^0-9]{0,80}([\d,]{5,})~s', strip_tags($cash->body), $x); return (int)str_replace(',', '', $x[1] ?? '0'); };
+    $before = $tillNow();
+    $take($cash, 'savings:deposit', '50,000', 'Cash');
+    step('a cash deposit goes into the open till', flashOk($cash, 'recorded'), info($cash));
+    $take($cash, 'savings:withdrawal', '500,000', 'Cash');
+    step('savings that secure a loan cannot be withdrawn', str_contains($cash->flashText(), 'can be withdrawn'), info($cash));
+    $take($cash, 'shares:withdrawal', '10,000', 'Cash');
+    step('shares are not refunded while the member has a loan', str_contains($cash->flashText(), 'cannot be refunded'), info($cash));
+    $take($cash, 'savings:withdrawal', '40,000', 'Cash');
+    step('a withdrawal within what is free is paid from the till', flashOk($cash, 'recorded'), info($cash));
+    $take($cash, 'savings:deposit', '15,000', 'Cash');
+    $mistake = flashOk($cash, 'recorded');
+    $cash->get($cash->url('savings', ['id' => $clientId]));
+    step('the cashier is offered no reversal', $mistake && !str_contains($cash->body, 'a=reverse'), info($cash));
+    $bm->get($bm->url('savings', ['id' => $clientId]));
+    $bm->submit('a=reverse', ['reason' => 'Posted to the wrong member']);   // the newest entry is listed first
+    step('the Branch Manager reverses the mistaken deposit', flashOk($bm, 'reversed'), info($bm));
+    step('the till holds exactly the net savings cash', $tillNow() - $before === 10000, 'moved ' . ($tillNow() - $before));
+    foreach (['savings' => [$cash, 'Total savings'], 'members' => [$lo, 'Newest members'], 'lending' => [$bm, 'Member'], 'collections' => [$cash, 'Loan']] as $mk => [$who, $needle]) {
+        $who->get($who->url('module', ['m' => $mk]));
+        step("the $mk module dashboard opens", $who->code === 200 && str_contains($who->body, $needle) && !str_contains($who->body, 'could not be'), info($who));
+    }
+    $bm->get($bm->url('savings', ['id' => $clientId]));
+    step('the member statement shows the balances', str_contains($bm->body, '210,000') && str_contains($bm->body, '150,000') && str_contains($bm->body, 'Statement'), info($bm));   // savings 200,000 + 50,000 - 40,000 + 15,000 - 15,000; shares 150,000
+}
 $cash->get($cash->url('till'));
 preg_match('~Expected[^0-9]{0,80}([\d,]{5,})~s', strip_tags($cash->body), $em);
 $expected = (int)str_replace(',', '', $em[1] ?? '0');
@@ -268,6 +317,10 @@ $fo->get($fo->url('ledger'));
 step('the Finance Officer opens the General Ledger and sees the chart of accounts', $fo->code === 200 && str_contains($fo->body, 'Loans Receivable'), info($fo));
 $fo->get($fo->url('ledger', ['a' => 'journals', 'from' => '2000-01-01', 'to' => '2099-12-31']));
 step('End of Day posted journals to the ledger', $fo->code === 200 && str_contains($fo->body, 'GL-0000'), info($fo));
+if ($SACCO) {
+    $fo->get($fo->url('ledger'));
+    step('the ledger carries members\' savings and share capital', str_contains($fo->body, 'Members&#039; Savings') && str_contains($fo->body, 'Share Capital'), info($fo));
+}
 $fo->get($fo->url('reports', ['r' => 'FN-12']));
 step('FN-12 shows the trial balance and it agrees', $fo->code === 200 && str_contains($fo->body, 'trial balance agrees'), info($fo));
 $bm->get($bm->url('ledger'));
@@ -414,7 +467,7 @@ $ph = new Web($base);
 $ph->login('fphoto' . $sfx, $TEMP);
 step('first sign-in: every module is active, with a reminder to choose a password', str_contains($ph->body, 'pw-remind') && !str_contains($ph->body, 'nav-link disabled') && str_contains($ph->body, 'Dashboard'), info($ph));
 $ph->get($ph->url('clients'));
-step('the new profile can open Clients straight away', $ph->code === 200 && str_contains($ph->body, 'Clients') && !str_contains($ph->title(), 'My account'), info($ph));
+step('the new profile can open Clients straight away', $ph->code === 200 && str_contains($ph->body, $SACCO ? 'Members' : 'Clients') && !str_contains($ph->title(), 'My account'), info($ph));
 preg_match('~<img class="pfp"[^>]*src="([^"]+)"~', $ph->body, $pm);
 $img = $pm ? $ph->get(html_entity_decode($pm[1])) : '';
 step('the photo already loads on that first screen', $pm && str_starts_with($img, "\x89PNG"), $pm ? 'not an image (redirected?)' : 'no photo in the page');

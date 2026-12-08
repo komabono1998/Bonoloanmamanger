@@ -2448,6 +2448,15 @@ if (!db_is_pg()) { $ap = new PDO('sqlite:' . Backup::dir() . '/' . $ab['file']);
 $ap = null;
 tenant_use($trust); ok(!is_file(Backup::dir() . '/' . $ab['file']) && !val('SELECT COUNT(*) FROM backup_history WHERE file = ?', [$ab['file']]), 'another organisation neither lists nor holds that backup');
 tenant_use(null); set_setting('backup_copy_dir', '', null, false);
+// the files archived with a backup are the organisation's own: not another organisation's, and not earlier backups kept in the same folder
+tenant_use($acme); file_put_contents(Storage::localRoot() . '/acme_only_doc.png', 'x'); tenant_use(null);
+file_put_contents(Storage::localRoot() . '/main_only_doc.png', 'x'); file_put_contents(Storage::localRoot() . '/loanbridge_old_files.tar', 'x');
+$fb = Backup::create('Manual');
+$inTar = [];
+foreach (new RecursiveIteratorIterator(new PharData(Backup::dir() . '/' . preg_replace('/\.(sqlite|dump)$/', '', $fb['file']) . '_files.tar')) as $f) $inTar[] = $f->getFilename();
+ok(in_array('main_only_doc.png', $inTar, true) && !in_array('acme_only_doc.png', $inTar, true) && !in_array('loanbridge_old_files.tar', $inTar, true), "a backup's files hold only this organisation's documents");
+foreach (['/main_only_doc.png', '/loanbridge_old_files.tar'] as $f) @unlink(Storage::localRoot() . $f);
+tenant_use($acme); @unlink(Storage::localRoot() . '/acme_only_doc.png'); tenant_use(null);
 foreach (glob($platformCopy . '/t_acme-finance/*') ?: [] as $f) @unlink($f); @rmdir($platformCopy . '/t_acme-finance'); @rmdir($platformCopy);
 // uploaded files
 $src = tempnam(sys_get_temp_dir(), 'iso'); file_put_contents($src, 'acme private');
@@ -2513,7 +2522,21 @@ Gl::postPending();
 eq([Sacco::balance($m, 'savings'), $gl('2300')], [150000, 150000], 'a reversal restores both the balance and the ledger');
 eq(array_values(array_filter(Backup::integrityReport(), fn($i) => str_contains($i[0], 'Savings'))), [], 'every savings transaction agrees with the cash records');
 throws(fn() => q('UPDATE member_transactions SET amount = 1 WHERE id = ?', [$dep]), 'cannot be modified', 'savings history cannot be edited');
+// a SACCO has its own modules
+$stub = ['clients' => ['clients', 'client.view', 'Lending', 'Clients'], 'loans' => ['loans', 'loan.view', 'Lending', 'Loan Applications'],
+    'savings' => ['savings', 'savings.view', 'Collections', 'Savings & Shares'], 'payments' => ['payments', 'payment.view', 'Collections', 'Payments']];
+$sr = Sacco::arrange($stub);
+eq([array_keys($sr), $sr['clients'][2], $sr['clients'][3], $sr['savings'][2]], [['clients', 'savings', 'loans', 'payments'], 'Members', 'Members', 'Savings'], 'members and savings get modules of their own, listed before the loans');
+eq([Sacco::groupLabel('Lending'), Sacco::groupLabel('Collections'), Sacco::groupLabel('Savings')], ['Member Loans', 'Loan Repayments', 'Savings & Shares'], 'the loan modules are named for a SACCO');
+login_as($cash);
+ok(module_open('Savings') && !module_open('Members'), 'a cashier is shown Savings & Shares, not the member register');
+set_setting('role_modules', json_encode(['Cashier' => ['Cash']]), null, false);
+ok(module_open('Savings'), 'choices made for the microfinance modules do not hide the SACCO modules');
+set_setting('role_modules_sacco', json_encode(['Cashier' => ['Cash']]), null, false);
+ok(!module_open('Savings') && module_open('Cash'), "the SACCO administrator's choice decides");
+set_setting('role_modules', '', null, false); set_setting('role_modules_sacco', '', null, false);
 tenant_use(null); $_SESSION = [];
+eq([array_keys(Sacco::arrange($stub)), Sacco::arrange($stub)['clients'][2], Sacco::groupLabel('Lending')], [['clients', 'loans', 'payments'], 'Lending', 'Lending'], 'a microfinance institution keeps its own modules, unchanged');
 
 section('Code health: no PHP warnings, notices or deprecations during the whole run');
 ok(!$phpIssues, 'the suite ran without a single PHP warning or notice' . ($phpIssues ? ' — first: ' . implode(' | ', array_slice(array_unique($phpIssues), 0, 5)) : ''));

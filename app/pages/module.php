@@ -24,6 +24,21 @@ $MODULES = [
         'about' => ['start' => 'What is left to set up', 'users' => 'Staff accounts and sign-in', 'roles' => 'What each role may do', 'moduleaccess' => 'Which modules each role is shown', 'approvalrights' => 'Approval levels and limits', 'process' => 'Who does each loan step', 'branches' => 'Offices and their teams', 'products' => 'Loan products, fees and terms', 'settings' => 'Institution profile and policy', 'audit' => 'Who did what, and when', 'backup' => 'Back up and recover data']],
 ];
 
+// a SACCO has its own set: members and their money have modules of their own, apart from the loans made to them
+if (Sacco::enabled()) {
+    $MODULES['members'] = ['title' => 'Members', 'group' => 'Members', 'intro' => 'The member register: profiles, documents and who has joined.', 'reports' => ['B'],
+        'actions' => [['clients', ['a' => 'new'], 'New member', 'user-plus', 'client.manage'], ['clients', [], 'Find a member', 'users', 'client.view']],
+        'figures' => 'client.view',
+        'about' => ['clients' => 'Register and find members']];
+    $MODULES['savings'] = ['title' => 'Savings & Shares', 'group' => 'Savings', 'intro' => 'Members\' deposits, withdrawals, share capital and statements.', 'reports' => [],
+        'actions' => [['savings', [], 'Deposit or withdraw', 'dollar', 'savings.post'], ['savings', [], 'Member statements', 'clipboard', 'savings.view']],
+        'figures' => 'savings.view',
+        'about' => ['savings' => 'Balances, statements and new transactions']];
+    $MODULES['lending'] = ['title' => 'Member Loans', 'intro' => 'Loan applications by members: assessment, approval and disbursement.', 'reports' => ['C', 'A', 'I'],
+        'actions' => array_values(array_filter($MODULES['lending']['actions'], fn($a) => $a[0] !== 'clients'))] + $MODULES['lending'];
+    $MODULES['collections'] = ['title' => 'Loan Repayments'] + $MODULES['collections'];
+}
+
 $key = (string)get('m');
 must(isset($MODULES[$key]), 'That module does not exist.');
 $m = $MODULES[$key];
@@ -51,15 +66,39 @@ if ($m['figures'] !== '' && can_any($m['figures'])) {
         $money = fn($v) => num((int)$v);
         $tiles = '';
         if ($key === 'lending') {
-            $tiles = kpi('Clients', num($k['clients']), '+' . num($k['new_clients_month']) . ' this month')
+            $tiles = (Sacco::enabled() ? '' : kpi('Clients', num($k['clients']), '+' . num($k['new_clients_month']) . ' this month'))
                 . kpi('Awaiting a decision', num($k['awaiting']), 'submitted or under review', $k['awaiting'] ? 'warn' : '')
                 . kpi('Active loans', num($k['active_loans']), num($k['borrowers']) . ' borrowers')
-                . kpi('Disbursed this month', $money($k['disbursed_month']), setting('currency'));
+                . kpi('Disbursed this month', $money($k['disbursed_month']), setting('currency'))
+                . (Sacco::enabled() ? kpi('Principal outstanding', $money($k['outstanding']), setting('currency')) : '');
         } elseif ($key === 'collections') {
             $tiles = kpi('Due today', $money($k['due_today_amount']), num($k['due_today']) . ' loan(s)')
                 . (isset($k['collections_month']) ? kpi('Collected this month', $money($k['collections_month']), setting('currency')) : '')
                 . kpi('Principal outstanding', $money($k['outstanding']), num($k['active_loans']) . ' active loans')
                 . kpi('Overdue', $money($k['overdue_owed']), num($k['overdue_n']) . ' loan(s) · PAR 30 ' . $k['par30'] . '%', $k['overdue_n'] ? 'bad' : '');
+        } elseif ($key === 'members') {
+            $savers = (int)val('SELECT COUNT(*) FROM (SELECT t.client_id FROM member_transactions t JOIN clients c ON c.id = t.client_id WHERE ' . branch_scope('c.branch_id') . client_scope('c') . ' GROUP BY t.client_id HAVING SUM(t.amount) > 0) s');
+            $tiles = kpi('Members', num($k['clients']), 'registered')
+                . kpi('Joined this month', num($k['new_clients_month']))
+                . kpi('With savings or shares', num($savers))
+                . kpi('With a loan', num($k['borrowers']), 'borrowing now');
+        } elseif ($key === 'savings') {
+            $where = branch_scope('c.branch_id') . client_scope('c');
+            $held = fn(string $acc) => (int)val("SELECT COALESCE(SUM(t.amount),0) FROM member_transactions t JOIN clients c ON c.id = t.client_id WHERE t.account = ? AND $where", [$acc]);
+            // "today" is each branch's own business date; reversed entries are left out
+            $today = ['deposit' => [0, 0], 'withdrawal' => [0, 0]];
+            foreach (accessible_branch_ids() as $b) {
+                $day = current_bd((int)$b);
+                if (!$day) continue;
+                foreach (rows("SELECT t.type, COUNT(*) AS n, COALESCE(SUM(ABS(t.amount)),0) AS total FROM member_transactions t JOIN clients c ON c.id = t.client_id
+                               WHERE t.branch_id = ? AND t.business_date = ? AND t.type IN ('deposit','withdrawal') AND NOT EXISTS (SELECT 1 FROM member_transactions r WHERE r.reverses_id = t.id) AND $where GROUP BY t.type", [(int)$b, $day]) as $r) {
+                    $today[$r['type']][0] += (int)$r['n']; $today[$r['type']][1] += (int)$r['total'];
+                }
+            }
+            $tiles = kpi('Total savings', $money($held('savings')), setting('currency'))
+                . kpi('Share capital', $money($held('shares')), setting('currency'))
+                . kpi('Deposits today', $money($today['deposit'][1]), num($today['deposit'][0]) . ' entries, shares included')
+                . kpi('Withdrawals today', $money($today['withdrawal'][1]), num($today['withdrawal'][0]) . ' entries');
         } elseif ($key === 'cash' && isset($k['cash'])) {
             foreach (DashOverview::CASH_TYPES as $ct => $cl) $tiles .= kpi($cl, $money($k['cash'][$ct] ?? 0), setting('currency'));
         }
@@ -75,9 +114,9 @@ $safe = function (callable $fn) {
     try { $fn(); } catch (Throwable $e) { error_log((string)$e); echo '<div class="notice bad">Part of this module\'s dashboard could not be loaded.</div>'; }
 };
 $card = fn(string $t, string $sub, string $body) => '<div class="card ch-card"><div class="card-h"><div><h2>' . e($t) . '</h2><small class="muted">' . e($sub) . '</small></div></div>' . $body . '</div>';
-$list = function (string $t, string $sub, array $cols, array $rows, string $empty) {
+$list = function (string $t, string $sub, array $cols, array $rows, string $empty, ?callable $link = null) {
     echo '<div class="card"><div class="card-h"><div><h2>' . e($t) . '</h2><small class="muted">' . e($sub) . '</small></div></div>';
-    data_table($cols, $rows, ['class' => 'nofilter', 'empty' => $empty, 'link' => fn($r) => url('loan', ['id' => $r['id']])]);
+    data_table($cols, $rows, ['class' => 'nofilter', 'empty' => $empty, 'link' => $link ?? fn($r) => url('loan', ['id' => $r['id']])]);
     echo '</div>';
 };
 $money = fn($v) => ugx($v);
@@ -104,7 +143,19 @@ if (in_array($key, ['lending', 'collections', 'cash'], true) && $m['figures'] !=
     });
 }
 
-if ($key === 'lending' && can('loan.view')) {
+if ($key === 'members' && can('client.view')) {
+    $safe(function () use ($list) {
+        $rows = rows('SELECT c.id, c.client_no, c.full_name, c.phone, c.registered_at FROM clients c WHERE ' . branch_scope('c.branch_id') . client_scope('c') . ' ORDER BY c.id DESC LIMIT 8');
+        echo '<h3 class="mod-h">Newest members</h3>';
+        $list('Recently registered', 'Newest first', ['client_no' => 'Member no.', 'full_name' => 'Name', 'phone' => 'Phone', 'registered_at' => ['Joined', 'date']], $rows, 'No members yet.', fn($r) => url('clients', ['a' => 'view', 'id' => $r['id']]));
+    });
+} elseif ($key === 'savings' && can('savings.view')) {
+    $safe(function () use ($list) {
+        $rows = rows('SELECT c.id, c.full_name, t.account, t.type, t.amount, t.business_date FROM member_transactions t JOIN clients c ON c.id = t.client_id WHERE ' . branch_scope('c.branch_id') . client_scope('c') . ' ORDER BY t.id DESC LIMIT 8');
+        echo '<h3 class="mod-h">Latest transactions</h3>';
+        $list('Savings and shares', 'Newest first', ['business_date' => ['Date', 'date'], 'full_name' => 'Member', 'what' => ['Transaction', fn($r) => e(Sacco::label($r['account'], $r['type']))], 'amount' => ['Amount', 'money']], $rows, 'No savings or shares have been recorded yet.', fn($r) => url('savings', ['id' => $r['id']]));
+    });
+} elseif ($key === 'lending' && can('loan.view')) {
     $safe(function () use ($list) {
         $rows = rows("SELECT l.id, l.loan_no, c.full_name, l.amount_requested, l.application_date, l.status FROM loans l JOIN clients c ON c.id = l.client_id
                       WHERE l.status IN ('Draft','Submitted','Under Review','Returned for Correction','Approved') AND " . branch_scope('l.branch_id', null) . loan_scope('l') . ' ORDER BY l.id DESC LIMIT 8');
@@ -156,7 +207,7 @@ if ($mineReports) {
     $byCat = [];
     foreach ($mineReports as $r) $byCat[$r['cat']][] = $r;
     foreach ($byCat as $cat => $list) {
-        echo '<details class="card mod-reports"' . ($cat === array_key_first($byCat) ? ' open' : '') . '><summary><b>' . e(ReportCatalog::CATEGORIES[$cat][0]) . '</b> <span class="muted">' . count($list) . '</span></summary><div class="rep-list">';
+        echo '<details class="card mod-reports"' . ($cat === array_key_first($byCat) ? ' open' : '') . '><summary><b>' . e(Sacco::wording(ReportCatalog::CATEGORIES[$cat][0])) . '</b> <span class="muted">' . count($list) . '</span></summary><div class="rep-list">';
         foreach ($list as $r) {
             echo '<a class="rep-item" href="' . e(url('reports', ['r' => $r['id']])) . '"><span class="rep-id">' . e($r['id']) . '</span><span class="rep-body"><b>' . e($r['title']) . '</b><small>' . e($r['info']) . '</small></span><span class="rep-go">' . icon('chevron', 16) . '</span></a>';
         }

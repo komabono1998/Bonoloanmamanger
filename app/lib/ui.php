@@ -227,13 +227,13 @@ function filter_bar(array $fields, array $values, string $page, array $hidden = 
     foreach ($hidden as $k => $v) echo '<input type="hidden" name="' . e($k) . '" value="' . e($v) . '">';
     foreach ($fields as $name => $f) {
         $v = $values[$name] ?? '';
-        echo '<div class="fld"><label>' . e($f['label']) . '</label>';
+        echo '<div class="fld"><label>' . e(Sacco::wording($f['label'])) . '</label>';
         if (($f['type'] ?? 'text') === 'select') {
             echo '<select name="' . e($name) . '">';
             foreach (['' => $f['all'] ?? 'All'] + ($f['options'] ?? []) as $ok => $ov) echo '<option value="' . e($ok) . '"' . ((string)$ok === (string)$v ? ' selected' : '') . '>' . e($ov) . '</option>';
             echo '</select>';
         } else {
-            echo '<input type="' . e($f['type'] ?? 'text') . '" name="' . e($name) . '" value="' . e($v) . '" placeholder="' . e($f['placeholder'] ?? '') . '">';
+            echo '<input type="' . e($f['type'] ?? 'text') . '" name="' . e($name) . '" value="' . e($v) . '" placeholder="' . e(Sacco::wording($f['placeholder'] ?? '')) . '">';
         }
         echo '</div>';
     }
@@ -354,7 +354,7 @@ function quick_tiles(array $items): string
     $o = '<div class="tiles">';
     foreach ($items as [$pg, $pa, $label, $ic, $perm]) {
         if ($perm && !can_any($perm)) continue;
-        $o .= '<a class="tile" href="' . e(url($pg, $pa)) . '">' . icon($ic, 24) . '<span>' . e($label) . '</span></a>';
+        $o .= '<a class="tile" href="' . e(url($pg, $pa)) . '">' . icon($ic, 24) . '<span>' . e(Sacco::wording($label)) . '</span></a>';
     }
     return $o . '</div>';
 }
@@ -365,7 +365,7 @@ function quick_actions(array $items): string
     $o = '<div class="qa">';
     foreach ($items as [$pg, $pa, $label, $ic, $perm]) {
         if ($perm && !can_any($perm)) continue;
-        $o .= '<a href="' . e(url($pg, $pa)) . '">' . icon($ic, 28) . '<span>' . e($label) . '</span></a>';
+        $o .= '<a href="' . e(url($pg, $pa)) . '">' . icon($ic, 28) . '<span>' . e(Sacco::wording($label)) . '</span></a>';
     }
     return $o . '</div>';
 }

@@ -120,7 +120,7 @@ if ($pendingInbox) echo '<div class="notice info">You have <b>' . $pendingInbox 
 $mark('Overview', true);
 $safe('The indicators', function () use ($only, $cashSel, $cashAll, $here) {
     $k = DashOverview::kpis($only, $cashSel);
-    $tile = fn(string $ic, string $label, string $value, string $sub, string $tone = '', ?string $href = null) => '<' . ($href ? 'a href="' . e($href) . '"' : 'div') . ' class="ov-tile ' . $tone . '"><span class="ov-ic">' . icon($ic, 20) . '</span><div><small>' . e($label) . '</small><b>' . $value . '</b><span class="ov-sub">' . $sub . '</span></div></' . ($href ? 'a' : 'div') . '>';
+    $tile = fn(string $ic, string $label, string $value, string $sub, string $tone = '', ?string $href = null) => '<' . ($href ? 'a href="' . e($href) . '"' : 'div') . ' class="ov-tile ' . $tone . '"><span class="ov-ic">' . icon($ic, 20) . '</span><div><small>' . e(Sacco::wording($label)) . '</small><b>' . $value . '</b><span class="ov-sub">' . Sacco::wording($sub) . '</span></div></' . ($href ? 'a' : 'div') . '>';
     $t = '';
     $t .= $tile('users', 'Total Clients', num($k['clients']), 'all registered clients · +' . num($k['new_clients_month']) . ' this month', 'c1', can('client.view') ? url('clients') : null);
     $t .= $tile('briefcase', 'Active Borrowers', num($k['borrowers']), 'clients with active loans', 'c2', can('loan.view') ? url('loans', ['status' => 'Active']) : null);
@@ -179,7 +179,7 @@ $mark('Loans to follow up', true);
 $safe('The loan lists', function () use ($only) {
     if (!can_any('loan.view|portfolio.view')) return;
     $ll = Dashboard::loanLists($only);
-    echo '<div class="dash-lists"><div class="card"><div class="card-h"><div><h2>Client Loan List</h2><small class="muted">Active loans with the amount outstanding and the next due date</small></div></div>';
+    echo '<div class="dash-lists"><div class="card"><div class="card-h"><div><h2>' . Sacco::wording('Client Loan List') . '</h2><small class="muted">Active loans with the amount outstanding and the next due date</small></div></div>';
     data_table(['full_name' => 'Client name', 'principal_out' => ['Principal', 'money'], 'total_out' => ['Total owed', 'money'], 'due_date' => ['Due date', 'date']], $ll['active'], ['class' => 'nofilter dark', 'empty' => 'No active loans.', 'link' => fn($r) => url('loan', ['id' => $r['id']])]);
     echo '</div><div class="card"><div class="card-h"><div><h2>Past Due Payments</h2><small class="muted">Loans past their due date</small></div></div>';
     data_table(['full_name' => 'Client name', 'total_out' => ['Amount due', 'money'], 'due_date' => ['Due date', 'date']], $ll['past'], ['class' => 'nofilter dark', 'empty' => 'Nothing is past due.', 'link' => fn($r) => url('loan', ['id' => $r['id']])]);
@@ -247,7 +247,7 @@ if ($showCash) $filters += ['method' => ['label' => 'Payment method', 'type' => 
 filter_bar($filters, $f + ['branch' => $chosen ?: ''], 'dashboard');
 
 ?>
-<div class="section-t">Clients</div>
+<div class="section-t"><?= Sacco::wording('Clients') ?></div>
 <div class="kpis">
   <?= kpi('Registered clients', num(val('SELECT COUNT(*) FROM clients WHERE ' . $BP))) ?>
   <?= kpi('New today', num(val('SELECT COUNT(*) FROM clients WHERE substr(registered_at,1,10) = ? AND ' . $BP, [today()])), '', 'info') ?>

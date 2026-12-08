@@ -23,8 +23,12 @@ if ($may('inbox')) { try { $inboxN = count(Approvals::inbox()); } catch (Throwab
 $tiles = [
     [$may('dashboard'), 'Dashboard', url('dashboard'), 'activity', '#2563a8', 0],
     [$may('inbox'), 'My Approvals', url('inbox'), 'check', '#b7791f', $inboxN],
-    [$groupOpen('Lending'), 'Lending', url('module', ['m' => 'lending']), 'users', '#0f8b8d', 0],
-    [$groupOpen('Collections'), 'Collections', url('module', ['m' => 'collections']), 'card', '#2f855a', 0],
+    ...(Sacco::enabled() ? [
+        [$groupOpen('Members'), 'Members', url('module', ['m' => 'members']), 'users', '#0f8b8d', 0],
+        [$groupOpen('Savings'), 'Savings & Shares', url('module', ['m' => 'savings']), 'dollar', '#b83280', 0],
+    ] : []),
+    [$groupOpen('Lending'), Sacco::groupLabel('Lending'), url('module', ['m' => 'lending']), Sacco::enabled() ? 'clipboard' : 'users', Sacco::enabled() ? '#5a67d8' : '#0f8b8d', 0],
+    [$groupOpen('Collections'), Sacco::groupLabel('Collections'), url('module', ['m' => 'collections']), 'card', '#2f855a', 0],
     [$groupOpen('Cash'), 'Cash & Accounting', url('module', ['m' => 'cash']), 'building', '#8a4f9e', 0],
     [module_open('Reports') && $may('reports') && ReportCatalog::mine(), 'Reports', url('reports'), 'bar', '#34495e', 0],
     [$groupOpen('Administration'), 'Administration', url('module', ['m' => 'admin']), 'settings', '#c05621', 0],

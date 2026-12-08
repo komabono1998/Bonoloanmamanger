@@ -8,7 +8,9 @@ $title = 'Module access';
 require_perm('user.manage');
 
 $roles = array_values(array_filter(array_column(Roles::all(), 'role'), fn($r) => $r !== 'System Administrator'));
-$modules = ['Lending' => 'Lending', 'Collections' => 'Collections', 'Cash' => 'Cash & Accounting', 'Reports' => 'Reports', 'Administration' => 'Administration'];
+$modules = [];
+foreach (Sacco::enabled() ? ['Members', 'Savings', 'Lending', 'Collections', 'Cash', 'Reports', 'Administration'] : ['Lending', 'Collections', 'Cash', 'Reports', 'Administration'] as $g)
+    $modules[$g] = $g === 'Cash' ? 'Cash & Accounting' : Sacco::groupLabel($g);
 $permsOf = fn(string $role) => array_column(rows('SELECT permission FROM role_permissions WHERE role = ?', [$role]), 'permission');
 // does the role hold a right to at least one screen of the module? (without one there is nothing to show)
 $hasScreen = function (array $perms, string $group) use ($ROUTES): bool {
@@ -25,11 +27,11 @@ if (get('a') === 'save') post_action(function () use ($roles, $modules, $permsOf
         $default = array_values(array_filter(array_keys($modules), fn($g) => module_default($perms, $g) && $hasScreen($perms, $g)));
         if ($chosen !== $default) $cfg[$role] = $chosen;   // only the roles changed from the standard rule are remembered
     }
-    set_setting('role_modules', $cfg ? json_encode($cfg, JSON_UNESCAPED_UNICODE) : '', uid());
+    set_setting(module_config_key(), $cfg ? json_encode($cfg, JSON_UNESCAPED_UNICODE) : '', uid());
     return ['Saved. People see the change at their next page.', url('moduleaccess')];
 });
 if (get('a') === 'reset') post_action(function () {
-    set_setting('role_modules', '', uid());
+    set_setting(module_config_key(), '', uid());
     return ['Every role is back to the standard modules.', url('moduleaccess')];
 });
 

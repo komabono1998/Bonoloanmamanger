@@ -19,6 +19,31 @@ final class Sacco
         return preg_replace_callback('/\b(client)(s?)\b/i', fn($m) => (ctype_upper($m[1]) ? 'MEMBER' : (ctype_upper($m[1][0]) ? 'Member' : 'member')) . $m[2], $label);
     }
 
+    /**
+     * The menu for this kind of institution. A microfinance institution has no savings screen. A SACCO has its own modules: Members,
+     * Savings & Shares, Member Loans and Loan Repayments; each screen keeps its own permission, only the grouping and wording change.
+     */
+    public static function arrange(array $routes): array
+    {
+        if (!self::enabled()) { unset($routes['savings']); return $routes; }
+        $routes['clients'][2] = 'Members';
+        $routes['savings'][2] = 'Savings';
+        $out = [];
+        foreach ($routes as $k => $r) {
+            if ($k === 'savings') continue;
+            if ($r[3] !== null) $r[3] = self::wording($r[3]);
+            $out[$k] = $r;
+            if ($k === 'clients') $out['savings'] = $routes['savings'];   // the menu lists it before the loans
+        }
+        return $out;
+    }
+
+    /** The name a module group is shown under. */
+    public static function groupLabel(string $group): string
+    {
+        return self::enabled() ? (['Savings' => 'Savings & Shares', 'Lending' => 'Member Loans', 'Collections' => 'Loan Repayments'][$group] ?? $group) : $group;
+    }
+
     public static function balance(int $clientId, string $account): int
     {
         return (int)val('SELECT COALESCE(SUM(amount),0) FROM member_transactions WHERE client_id = ? AND account = ?', [$clientId, $account]);
