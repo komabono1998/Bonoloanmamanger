@@ -2,6 +2,17 @@
 /** Small server-side UI toolkit: forms, tables, KPI tiles, post handling and file uploads. */
 
 /** Remember submitted values so a failed form can be re-shown with the user's input. */
+/** The organisation's sign-in link with a copy button; for one person it also copies a message to send them. */
+function signin_link_box(string $link, string $business, string $username = ''): string
+{
+    $msg = 'Sign in to ' . $business . ': ' . $link . ($username !== '' ? "\nYour username: " . $username : '');
+    $h = '<div class="signin-link"><a class="mono" href="' . e($link) . '">' . e($link) . '</a>'
+        . '<div class="row-actions"><button type="button" class="btn primary" data-copy="' . e($link) . '">' . icon('clipboard', 15) . ' Copy link</button>'
+        . '<button type="button" class="btn" data-copy="' . e($msg) . '">' . icon('mail', 15) . ' Copy message</button></div></div>';
+    if (preg_match('#^https?://(localhost|127\.0\.0\.1)([:/]|$)#', $link)) $h .= '<div class="notice">This link only opens on this computer. Open the system by its network or web address, then copy the link again.</div>';
+    return $h;
+}
+
 function old(string $k, $default = '')
 {
     return $_SESSION['old'][$k] ?? $default;

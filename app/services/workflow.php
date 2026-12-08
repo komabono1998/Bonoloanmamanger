@@ -91,6 +91,7 @@ class Workflow
         $out[3] = ['state' => $state, 'issues' => $i, 'note' => $note];
 
         // 4 collateral
+        if (!Sacco::appraises()) { $out[4] = ['state' => 'na', 'issues' => [], 'note' => 'Not used by a SACCO']; return $out; }
         $pol = self::collateralPolicy($loan);
         $prod = !empty($loan['product_id']) ? Products::get((int)$loan['product_id']) : null;
         $sec = (int)val("SELECT COUNT(*) FROM securities WHERE loan_id = ? AND status IN ('Accepted','Pledged','Held')", [$loan['id']]);
@@ -124,14 +125,14 @@ class Workflow
         $st[5] = ['state' => $submitted || $approved || $disbursed ? 'done' : ($prereqOk ? 'current' : 'blocked'), 'issues' => !$prereqOk && !$submitted ? ['Complete stages 1 to 4 before the application can be submitted.'] : [], 'note' => $loan['loan_no']];
         // 6 assessment
         if ($assess) $st[6] = ['state' => 'done', 'issues' => [], 'note' => $assess['recommendation'] ?? ''];
-        elseif (setting('assessment_required') !== '1') $st[6] = ['state' => 'na', 'issues' => [], 'note' => 'Not required by policy'];
+        elseif (!Loans::assessmentRequired()) $st[6] = ['state' => 'na', 'issues' => [], 'note' => 'Not required by policy'];
         else $st[6] = ['state' => $submitted ? 'current' : 'pending', 'issues' => $submitted ? ['The credit assessment has not been completed.'] : [], 'note' => ''];
         // 7 approval
         if ($status === 'Rejected') $st[7] = ['state' => 'stopped', 'issues' => [], 'note' => 'Rejected: ' . ($loan['rejection_reason'] ?? '')];
         elseif ($status === 'Cancelled') $st[7] = ['state' => 'stopped', 'issues' => [], 'note' => 'Cancelled'];
         elseif ($status === 'Returned for Correction') $st[7] = ['state' => 'returned', 'issues' => ['Returned for correction' . ($loan['return_stage'] ? ' (' . (self::STAGES[(int)$loan['return_stage']] ?? '') . ')' : '') . '.'], 'note' => ''];
         elseif ($approved) $st[7] = ['state' => 'done', 'issues' => [], 'note' => 'Approved ' . fmt_date($loan['approval_date'])];
-        else $st[7] = ['state' => $submitted && ($assess || setting('assessment_required') !== '1') ? 'current' : 'pending', 'issues' => [], 'note' => ''];
+        else $st[7] = ['state' => $submitted && ($assess || !Loans::assessmentRequired()) ? 'current' : 'pending', 'issues' => [], 'note' => ''];
         // 8 offer
         if ($loan['acceptance_status'] === 'Accepted' && $approved) $st[8] = ['state' => 'done', 'issues' => [], 'note' => 'Accepted ' . fmt_date($loan['acceptance_date'])];
         elseif ($loan['acceptance_status'] === 'Declined' && $approved) $st[8] = ['state' => 'stopped', 'issues' => [], 'note' => 'Declined by the client'];

@@ -8,7 +8,7 @@ function finish_login(): void
     try { Backup::autoIfDue(); } catch (Throwable $e) { error_log($e); }
     if (can('settings.manage') && setting('setup_seen') !== '1') redirect(url('start'));   // a new organisation's administrator starts at the guide, once
     $ok = $to && str_starts_with($to, '/') && !str_starts_with($to, '//') && str_contains($to, 'index.php') && !str_contains($to, 'p=login') && !str_contains($to, 'p=logout');
-    redirect($ok ? $to : url('home'));   // sign-in opens the module launcher
+    redirect($ok ? $to : url('home'));   // sign-in opens the home screen
 }
 
 $mfaStep = !empty($_SESSION['mfa_uid']) && ($_SESSION['mfa_tenant'] ?? '') === tenant_slug() && time() - (int)($_SESSION['mfa_started'] ?? 0) <= 300;
@@ -48,13 +48,15 @@ if (is_post()) {
 <?php
 // A cloud service serves many organisations: the sign-in page names none of them until one is chosen (a code typed, or remembered on this device).
 $multi = !$fresh && (Tenancy::enabled() || (bool)Tenancy::all());
-$neutral = $multi && !organisation_remembered() && trim((string)get('org')) === '';
+$badLink = !is_post() && trim((string)get('org')) !== '' && !empty($GLOBALS['__tenant_unknown']);   // a mistyped or switched-off link names nobody
+$neutral = $multi && ($badLink || (!organisation_remembered() && trim((string)get('org')) === ''));
 ?>
 <div class="card login-card">
   <?= animated_logo() ?>
   <?php if ($fresh || $neutral): ?><h1 style="text-align:center">Sign in</h1>
   <?php if ($neutral && !$mfaStep): ?><p class="muted" style="text-align:center;margin-top:-.4rem">Enter your organisation code, then your own username and password.</p><?php endif; ?>
   <?php else: ?><h1 style="text-align:center"><?php if (logo_url()): ?><img src="<?= e(logo_url()) ?>" alt="" class="inst-logo"><?php endif; ?><?= e(business_name()) ?></h1><?php endif; ?>
+  <?php if ($badLink && empty($_SESSION['flash'])): ?><div class="notice">This sign-in link is not recognised. Check it with the person who sent it, or enter your organisation name or code.</div><?php endif; ?>
   <?php if ($mfaStep): ?>
     <p class="muted" style="text-align:center">Enter the 6-digit code from your authenticator app (or a recovery code).</p>
     <?php form_open(null) ?>

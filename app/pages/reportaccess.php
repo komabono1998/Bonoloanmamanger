@@ -46,7 +46,7 @@ echo '<div class="card"><div class="tbl-wrap"><table class="tbl nofilter matrix"
 foreach ($roles as $r) echo '<th class="c">' . e($r) . '</th>';
 echo '</tr></thead><tbody>';
 foreach (ReportCatalog::byCategory() as $cat => $items) {
-    echo '<tr><td colspan="' . (count($roles) + 1) . '" class="cat-row">' . e($cat . '. ' . ReportCatalog::CATEGORIES[$cat][0]) . '</td></tr>';
+    echo '<tr><td colspan="' . (count($roles) + 1) . '" class="cat-row">' . e($cat . '. ' . ReportCatalog::categories()[$cat][0]) . '</td></tr>';
     foreach ($items as $r) {
         echo '<tr><td><span class="rep-id">' . e($r['id']) . '</span> ' . e($r['title']) . (!$r['available'] ? ' <span class="badge b-muted">not available</span>' : '') . '</td>';
         foreach ($roles as $role) {

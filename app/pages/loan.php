@@ -77,6 +77,7 @@ if ($a === 'release_guarantor') post_action(function () use ($id, $back) {
 });
 if ($a === 'add_security') post_action(function () use ($id, $back) {
     require_perm('security.manage');
+    must(Sacco::appraises(), 'A SACCO does not take collateral.');
     $l = Loans::get($id);
     $owner = post('owner_type') === 'Guarantor' ? 'Guarantor' : 'Borrower';
     $gid = $owner === 'Guarantor' ? (int)post('guarantor_id') : null;
@@ -111,7 +112,7 @@ $st = $loan['status'];
 $act = '';
 if (in_array($st, ['Draft', 'Returned for Correction'], true) && can('loan.create')) $act .= btn('Edit', url('loans', ['a' => 'edit', 'id' => $id]));
 if (in_array($st, ['Draft', 'Returned for Correction'], true) && can('loan.create')) $act .= '<form method="post" action="' . e(url('loan', ['id' => $id, 'a' => 'submit'])) . '" style="display:inline">' . csrf_field() . '<button class="btn primary">Submit for review</button></form>';
-if ($st === 'Submitted' && can('loan.assess')) $act .= btn('Credit assessment', url('assessment', ['id' => $id]), 'primary');
+if ($st === 'Submitted' && can('loan.assess') && Sacco::appraises()) $act .= btn('Credit assessment', url('assessment', ['id' => $id]), 'primary');
 if (in_array($st, ['Submitted', 'Under Review'], true) && can('loan.approve')) $act .= btn('Review & approve', url('approvals', ['id' => $id]), 'primary');
 if ($st === 'Approved' && $loan['acceptance_status'] === 'Accepted' && can('loan.disburse')) $act .= btn('Disburse', url('disbursements', ['id' => $id]), 'primary');
 if ($loan['approved_principal']) $act .= btn('Offer letter', url('print', ['doc' => 'offer', 'id' => $id]));
@@ -129,16 +130,19 @@ echo '<div class="kpis">'
         . kpi('Due date', e(fmt_date($loan['due_date'])), $st === 'Overdue' ? Loans::overdueInfo($loan)['days'] . ' days overdue' : '', $st === 'Overdue' ? 'bad' : '') : '')
     . '</div>';
 $stages = Workflow::stages($loan);
+// a SACCO has no collateral or credit assessment stage; the stages it does have are numbered without gaps
+$shown = Sacco::appraises() ? $stages : array_diff_key($stages, [4 => 1, 6 => 1]);
+$stageNo = array_combine(array_keys($shown), range(1, count($shown)));
 echo '<div class="card wf-card"><div class="card-h"><h2>Application workflow</h2><span class="muted">Application ID ' . e($loan['loan_no']) . ' · version ' . (int)$loan['app_version'] . '</span></div><ol class="wf">';
-foreach ($stages as $s) {
-    $mark = ['done' => '&#10003;', 'na' => 'N/A', 'stopped' => '&#10005;', 'returned' => '&#8630;'][$s['state']] ?? $s['no'];
+foreach ($shown as $s) {
+    $mark = ['done' => '&#10003;', 'na' => 'N/A', 'stopped' => '&#10005;', 'returned' => '&#8630;'][$s['state']] ?? $stageNo[$s['no']];
     echo '<li class="wf-s ' . e($s['state']) . '" title="' . e(trim(Sacco::wording($s['name']) . ($s['note'] ? ' - ' . $s['note'] : ''))) . '"><span class="wf-n">' . $mark . '</span><span class="wf-t">' . e(Sacco::wording($s['name'])) . '</span></li>';
 }
 echo '</ol>';
 $open = in_array($st, ['Draft', 'Submitted', 'Under Review', 'Returned for Correction'], true);
-foreach ($stages as $s) {
+foreach ($shown as $s) {
     if (!in_array($s['state'], ['current', 'blocked', 'returned'], true) || !$s['issues']) continue;
-    echo '<div class="wf-issues ' . ($s['state'] === 'blocked' ? 'bad' : 'warn') . '"><b>Stage ' . (int)$s['no'] . ' &middot; ' . e(Sacco::wording($s['name'])) . '</b><ul>';
+    echo '<div class="wf-issues ' . ($s['state'] === 'blocked' ? 'bad' : 'warn') . '"><b>Stage ' . $stageNo[$s['no']] . ' &middot; ' . e(Sacco::wording($s['name'])) . '</b><ul>';
     foreach ($s['issues'] as $m) echo '<li>' . e($m) . '</li>';
     echo '</ul>';
     $key = [3 => 'guarantors', 4 => 'collateral'][$s['no']] ?? null;
@@ -160,6 +164,7 @@ if ($wfh) {
 }
 echo '</div>';
 $tabs = ['overview' => 'Application', 'guarantors' => 'Guarantors', 'securities' => 'Security', 'documents' => 'Documents', 'schedule' => 'Repayment schedule', 'statement' => 'Statement', 'payments' => 'Payments', 'history' => 'History'];
+if (!Sacco::appraises()) { unset($tabs['securities']); if ($tab === 'securities') $tab = 'overview'; }
 if ($loan['disbursed_at']) $tabs['account'] = 'Account & restructuring';
 tabs($tabs, $tab);
 
@@ -176,10 +181,12 @@ if ($tab === 'overview') {
         echo '<p>' . btn('Repayment schedule', url('loan', ['id' => $id, 'tab' => 'schedule']), 'sm') . ' ' . btn('Complete transaction history', url('loan', ['id' => $id, 'tab' => 'statement']), 'sm') . ' ' . btn('Account & restructuring', url('loan', ['id' => $id, 'tab' => 'account']), 'sm') . '</p></div>';
     }
     echo '<div class="grid g2"><div class="card"><h2>Application</h2>';
-    desc_list(['Loan number' => e($loan['loan_no']), 'Loan product' => e($loan['product_id'] ? (string)val('SELECT name FROM loan_products WHERE id = ?', [$loan['product_id']]) : 'General lending policy'), 'Application date' => e(fmt_date($loan['application_date'])), 'Officer' => e($loan['officer_name']), 'Purpose' => e($loan['purpose']),
+    $application = ['Loan number' => e($loan['loan_no']), 'Loan product' => e($loan['product_id'] ? (string)val('SELECT name FROM loan_products WHERE id = ?', [$loan['product_id']]) : 'General lending policy'), 'Application date' => e(fmt_date($loan['application_date'])), 'Officer' => e($loan['officer_name']), 'Purpose' => e($loan['purpose']),
         'Period' => e($loan['period_months'] . ' month(s), ' . $loan['frequency']), 'Requested disbursement' => e(fmt_date($loan['requested_disb_date'])),
         'Monthly income' => ugx($loan['monthly_income']), 'Monthly expenses' => ugx($loan['monthly_expenses']), 'Existing debt' => ugx($loan['existing_debt']),
-        'Security offered' => e($loan['security_offered']), 'Existing loans' => e($loan['existing_loans_info']), 'Officer comments' => e($loan['officer_comments'])], 2);
+        'Security offered' => e($loan['security_offered']), 'Existing loans' => e($loan['existing_loans_info']), 'Officer comments' => e($loan['officer_comments'])];
+    if (!Sacco::appraises()) unset($application['Security offered']);
+    desc_list($application, 2);
     echo '</div><div class="card"><h2>Approved terms <span class="muted" style="font-weight:400;font-size:.8rem">(locked snapshot)</span></h2>';
     if ($loan['approved_principal']) {
         echo '<div class="calc"><table>'
@@ -201,7 +208,7 @@ if ($tab === 'overview') {
     echo '</div></div>';
     $cap = Loans::capacity($loan);
     echo '<div class="card"><div class="card-h"><h2>Repayment capacity</h2>' . badge($cap['verdict']) . '</div>';
-    desc_list(['Monthly income' => ugx($cap['income']), 'Monthly expenses' => ugx($cap['expenses']), 'Monthly obligations (from the assessment)' => ugx($cap['obligations']), 'Monthly surplus' => '<b>' . ugx($cap['surplus']) . '</b>',
+    desc_list(['Monthly income' => ugx($cap['income']), 'Monthly expenses' => ugx($cap['expenses']), ...(Sacco::appraises() ? ['Monthly obligations (from the assessment)' => ugx($cap['obligations'])] : []), 'Monthly surplus' => '<b>' . ugx($cap['surplus']) . '</b>',
         'Total to repay' => ugx($cap['total']) . ' (interest ' . ugx($cap['interest']) . ')', 'Monthly instalment (equivalent)' => '<b>' . ugx($cap['instalment']) . '</b>',
         'Surplus covers the instalment' => $cap['income'] > 0 ? $cap['cover'] . ' times' : '—', 'Instalment as % of income' => $cap['burden'] === null ? '—' : $cap['burden'] . '%'], 2);
     echo '<p class="muted">' . Sacco::wording('Strong: surplus covers the instalment 1.5 times or more. Adequate: 1 to 1.5 times. Insufficient: below 1 time, so the client could not repay from income alone.') . '</p></div>';

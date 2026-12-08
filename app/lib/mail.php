@@ -11,12 +11,26 @@ function mail_setting(string $key): string
 
 function mail_configured(): bool { return mail_setting('smtp_host') !== ''; }
 
-/** Absolute link to a page, for emails. APP_URL (e.g. https://loans.example.com) wins; otherwise the current request. */
-function app_url(string $page, array $params = []): string
+/** The public address of this system. APP_URL (e.g. https://loans.example.com) wins; otherwise the current request. */
+function site_root(): string
 {
     $root = rtrim((string)env('APP_URL', ''), '/');
-    if ($root === '') $root = (request_is_https() ? 'https://' : 'http://') . ($_SERVER['HTTP_HOST'] ?? 'localhost');
+    return $root !== '' ? $root : (request_is_https() ? 'https://' : 'http://') . ($_SERVER['HTTP_HOST'] ?? 'localhost');
+}
+
+/** The short address an organisation shares with its people: it opens that organisation's own sign-in page. */
+function signin_link(string $code = ''): string
+{
+    if ($code === '') $code = org_code() ?: tenant_slug();
+    return site_root() . base_url() . '/?org=' . rawurlencode($code);
+}
+
+/** Absolute link to a page, for emails. */
+function app_url(string $page, array $params = []): string
+{
+    $root = site_root();
     if (tenant()) $params['org'] = org_code() ?: tenant_slug();
+    elseif (!isset($params['org']) && Tenancy::all()) $params['org'] = Tenancy::primaryCode();   // several organisations share this address
     return $root . parse_url(url($page, $params), PHP_URL_PATH) . '?' . http_build_query(['p' => $page] + $params);
 }
 

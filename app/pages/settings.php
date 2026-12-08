@@ -109,6 +109,12 @@ $GROUPS = [
 ];
 if (tenant()) unset($GROUPS['security'][2]['backup_dir'], $GROUPS['security'][2]['backup_copy_dir']);   // server folders are the system operator's, not an organisation's
 if (!Sacco::enabled()) unset($GROUPS['sacco']);
+if (!Sacco::appraises()) {   // no credit assessment or collateral in a SACCO
+    foreach ($GROUPS as $gk => $g) {
+        unset($GROUPS[$gk][2]['assessment_required'], $GROUPS[$gk][2]['wf_collateral']);
+        if (isset($g[2]['wf_allow_exceptions'])) $GROUPS[$gk][2]['wf_allow_exceptions'][0] = 'Allow an authorised exception to the mandatory guarantor requirement';
+    }
+}
 $tabs = [];
 foreach ($GROUPS as $k => [$label, $perm]) if (group_allowed($perm)) $tabs[$k] = $label;
 if (can('limits.manage') || policy_bootstrap_open()) $tabs['limits'] = 'Approval limits';
@@ -397,7 +403,7 @@ if ($tab === 'email') {
     echo '<p class="muted">' . (mail_configured() ? 'Mail server configured.' : 'No mail server yet: emails are written to storage/logs/mail.log instead of being sent.') . ' Save your settings first, then test.</p>';
 }
 if ($tab === 'business') {
-    echo '<div class="notice info">Staff sign in to this organisation with the code <b>' . e(org_code()) . '</b>.</div>';
+    echo '<div class="notice info">Staff sign in to this organisation with the code <b>' . e(org_code()) . '</b>, or by opening its sign-in link.</div>' . signin_link_box(signin_link(), business_name());
     echo '<h3>System date</h3><div style="display:flex;gap:.5rem;flex-wrap:wrap">';
     foreach (all_branch_options(false) as $bid => $bn) { $d = current_bd($bid); echo '<span class="chip">' . icon('building', 14) . ' ' . e($bn) . ': <b>' . ($d ? e(fmt_date($d)) : 'no day open') . '</b></span>'; }
     echo '</div><p class="muted">The system date is each branch’s open business date. It moves to the next working day when End-of-Day is closed. <a href="' . e(url('eodsys')) . '">End of Day &amp; backup ›</a></p>';

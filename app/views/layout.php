@@ -27,11 +27,30 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="<?= e(url('manifest', tenant_cache_tag())) ?>">
+<link rel="apple-touch-icon" href="<?= e(logo_url() ?: asset('loanbridge-mark.png')) ?>">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="<?= e(asset('style.css')) ?>">
 <script src="<?= e(asset('theme.js')) ?>"></script>
 <style><?= brand_theme_css() ?></style>
+<script nonce="<?= e($GLOBALS['csp_nonce'] ?? '') ?>">
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('/index.php?p=sw', { scope: '/' }).catch(function () {});
+  });
+}
+window._swInstall = null;
+window.addEventListener('beforeinstallprompt', function (e) {
+  e.preventDefault();
+  window._swInstall = e;
+  document.querySelectorAll('[data-install-app]').forEach(function (b) { b.hidden = false; });
+});
+window.addEventListener('appinstalled', function () {
+  window._swInstall = null;
+  document.querySelectorAll('[data-install-app]').forEach(function (b) { b.hidden = true; });
+});
+</script>
 </head>
-<body class="<?= $layout === 'bare' ? 'bare' : 'app' . ($page === 'home' && !($locked ?? false) ? ' launch' : '') ?>"<?= $layout === 'bare' ? '' : ' data-idle-ms="' . (int)(setting_int('session_timeout_min') * 60000) . '"' ?>>
+<body class="<?= $layout === 'bare' ? 'bare' : 'app' ?>"<?= $layout === 'bare' ? '' : ' data-idle-ms="' . (int)(setting_int('session_timeout_min') * 60000) . '"' ?>>
 <?php if ($layout === 'bare'): ?>
   <main class="bare-main">
     <?php foreach ($flashes as [$t, $m]): ?><div class="flash <?= e($t) ?>"><?= e($m) ?></div><?php endforeach; ?>
@@ -49,44 +68,64 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
   ?>
   <div class="shell">
     <aside class="side" id="side">
-      <a class="brand" href="<?= e(url('dashboard')) ?>">
+      <a class="brand" href="<?= e(url('home')) ?>">
         <?php if (logo_url()): ?><img src="<?= e(logo_url()) ?>" alt="" class="logo"><?php else: ?><img src="<?= e(asset('loanbridge-mark.png')) ?>" alt="" class="logo sys-mark"><?php endif; ?>
         <div><b><?= e(business_name()) ?></b><small><?= e(setting('business_tagline') ?: 'Loan Management System') ?></small></div>
     </a>
       <div class="org-chip" title="Staff type this code on the sign-in page"><span>Organisation code</span><b><?= e(org_code()) ?></b><button type="button" class="chip-copy" data-copy="<?= e(org_code()) ?>" aria-label="Copy organisation code"><?= icon('clipboard', 13) ?></button></div>
       <form class="side-search" method="get" action="<?= e(base_url() . '/index.php') ?>" role="search"><input type="hidden" name="p" value="search"><input type="search" name="q" placeholder="<?= e(Sacco::wording('Search clients, loans, receipts…')) ?>" aria-label="Search" autocomplete="off"></form>
       <nav>
-        <?php if (!$locked): ?><a class="nav-link<?= $page === 'home' ? ' on' : '' ?>" href="<?= e(url('home')) ?>"><?= icon('layers', 18) ?><span>All modules</span></a><?php endif; ?>
         <?php
-        // inside a module the menu shows only that module's screens; "All modules" switches
-        $modKeys = ['Lending' => 'lending', 'Collections' => 'collections', 'Cash' => 'cash', 'Administration' => 'admin'] + (Sacco::enabled() ? ['Members' => 'members', 'Savings' => 'savings'] : []);
-        $modOf = array_flip($modKeys);
-        $curGroup = $page === 'module' ? ($modOf[(string)get('m')] ?? null) : (in_array($page, ['loan', 'guarantors'], true) ? 'Lending' : ($ROUTES[$page][2] ?? null));
-        // a role that does not run the Administration module still gets its own oversight screens (audit trail, branch settings ...)
-        $groupOf = fn(?string $g) => $g === 'Administration' && !module_open($g) ? 'Oversight' : $g;
-        $curGroup = $groupOf($curGroup);
-        $groups = [];
-        foreach ($ROUTES as $key => [$f, $perm, $group, $label]) {
-            $group = $groupOf($group);
-            if (!$group || ($perm && !can_any($perm))) continue;
-            if ($group !== 'Oversight' && !module_open($group)) continue;
-            if ($curGroup && $group !== $curGroup && !($group === 'Oversight' && $curGroup === 'Overview')) continue;
-            if ($key === 'organisations' && tenant()) continue;   // organisations are managed from the main organisation only
-            $groups[$group][] = [$key, $label];
+        // a few plain headings, each opening to its screens; a SACCO and a loan business get their own set
+        $sacco = Sacco::enabled();
+        $sections = ['people' => [Sacco::wording('Clients'), 'users', []], 'savings' => ['Savings', 'dollar', []], 'loans' => ['Loans', 'clipboard', []], 'collections' => ['Collections', 'card', []],
+            'cash' => ['Cash', 'building', []], 'reports' => ['Reports', 'bar', []], 'settings' => ['Settings', 'settings', []]];
+        $secOf = ['Members' => 'people', 'Savings' => 'savings', 'Lending' => 'loans', 'Collections' => $sacco ? 'loans' : 'collections', 'Cash' => 'cash', 'Reports' => 'reports', 'Administration' => 'settings'];
+        // each section's own overview page comes first
+        $modules = $sacco ? ['people' => ['members' => 'Members'], 'savings' => ['savings' => 'Savings'], 'loans' => ['lending' => 'Lending', 'collections' => 'Collections'], 'cash' => ['cash' => 'Cash'], 'settings' => ['admin' => 'Administration']]
+            : ['loans' => ['lending' => 'Lending'], 'collections' => ['collections' => 'Collections'], 'cash' => ['cash' => 'Cash'], 'settings' => ['admin' => 'Administration']];
+        if (!$locked) foreach ($modules as $sk => $mods) foreach ($mods as $mk => $group) {
+            if (!module_open($group)) continue;
+            $has = false; foreach ($ROUTES as $r) if ($r[2] === $group && (!$r[1] || can_any($r[1]))) { $has = true; break; }
+            if (!$has) continue;
+            $label = count($mods) > 1 ? ($mk === 'lending' ? 'Loans overview' : 'Repayments overview') : 'Overview';
+            $sections[$sk][2][] = [url('module', ['m' => $mk]), $label, 'layers', $page === 'module' && get('m') === $mk, ''];
         }
-        foreach ($groups as $g => $items): ?>
-          <?php $mk = $modKeys[$g] ?? null; ?>
-          <?php if ($mk && !$locked): ?><a class="nav-group nav-mod<?= $page === 'module' && get('m') === $mk ? ' on' : '' ?>" href="<?= e(url('module', ['m' => $mk])) ?>" title="<?= e(Sacco::groupLabel($g)) ?> overview"><?= e(Sacco::groupLabel($g)) ?> <?= icon('chevron', 11) ?></a>
-          <?php else: ?><div class="nav-group"><?= e(Sacco::groupLabel($g)) ?></div><?php endif; ?>
-          <?php foreach ($items as [$key, $label]):
-              $on = $page === $key || ($page === 'loan' && $key === 'loans') ? ' on' : ''; ?>
-            <?php if ($locked): ?><span class="nav-link disabled" title="Choose a new password first"><?= icon(route_icon($key), 18) ?><span><?= e($label) ?></span></span><?php continue; endif; ?>
-            <a class="nav-link<?= $on ?>" href="<?= e(url($key)) ?>"><?= icon(route_icon($key), 18) ?><span><?= e($label) ?></span><?php if ($key === 'inbox' && $inboxN): ?> <span class="count"><?= (int)$inboxN ?></span><?php endif; ?></a>
-          <?php endforeach; ?>
+        $inbox = null;
+        foreach ($ROUTES as $key => [$f, $perm, $group, $label]) {
+            if (!$group || ($perm && !can_any($perm))) continue;
+            if ($key === 'organisations' && tenant()) continue;   // organisations are managed from the main organisation only
+            $on = $page === $key || ($page === 'loan' && $key === 'loans');
+            if ($key === 'inbox') { $inbox = [url('inbox'), $label, route_icon($key), $on, $inboxN ? ' <span class="count">' . (int)$inboxN . '</span>' : '']; continue; }
+            if (in_array($key, ['dashboard', 'compliance', 'branchperf'], true)) { $sec = 'reports'; if ($key === 'dashboard') $label = 'Figures & charts'; }
+            elseif ($key === 'clients') $sec = 'people';
+            else {
+                $sec = $secOf[$group] ?? 'reports';
+                // a role that does not run the Administration module still gets its own oversight screens (audit trail, branch settings ...)
+                if ($group === 'Administration') { if (!module_open($group)) $sections['settings'][0] = 'Oversight'; }
+                elseif (!module_open($group)) continue;
+            }
+            if ($key === 'clients' && !module_open($group)) continue;
+            $sections[$sec][2][] = [url($key), $label, route_icon($key), $on, ''];
+        }
+        $link = function (array $i) use ($locked): void {
+            [$href, $label, $ic, $on, $extra] = $i;
+            if ($locked) { echo '<span class="nav-link disabled" title="Choose a new password first">' . icon($ic, 18) . '<span>' . e($label) . '</span></span>'; return; }
+            echo '<a class="nav-link' . ($on ? ' on' : '') . '" href="' . e($href) . '">' . icon($ic, 18) . '<span>' . e($label) . '</span>' . $extra . '</a>';
+        };
+        $link([url('home'), 'Home', 'home', $page === 'home', '']);
+        if ($inbox) $link($inbox);
+        foreach ($sections as [$name, $ic, $items]):
+            if (!$items) continue;
+            $open = $locked || (bool)array_filter($items, fn($i) => $i[3]); ?>
+          <details class="nav-sec"<?= $open ? ' open' : '' ?>><summary class="nav-head<?= $open && !$locked ? ' on' : '' ?>"><?= icon($ic, 18) ?><span><?= e($name) ?></span><?= icon('chevron', 12) ?></summary>
+            <?php foreach ($items as $i) $link($i); ?>
+          </details>
         <?php endforeach; ?>
         <div class="nav-group">Session</div>
         <a class="nav-link<?= $page === 'account' ? ' on' : '' ?>" href="<?= e(url('account')) ?>"><?= icon('user', 18) ?><span>My Account &amp; Security</span></a>
         <a class="nav-link" href="<?= e(url('logout')) ?>"><?= icon('logout', 18) ?><span>Logout</span></a>
+        <button class="nav-link" type="button" data-install-app hidden><?= icon('download', 18) ?><span>Install App</span></button>
       </nav>
       <?php $sdRaw = system_date_raw(); ?>
       <div class="side-date" title="The system date moves on when End of Day is run"><small>System date</small>
@@ -150,8 +189,8 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
     </div>
   </div>
   <?php if (!$locked):
-      $bn = [['home', 'Home', 'home']]; $want = ['clients' => Sacco::wording('Clients'), 'loans' => 'Loans', 'payments' => 'Payments', 'till' => 'Till', 'inbox' => 'Approvals', 'reports' => 'Reports', 'users' => 'Users', 'settings' => 'Settings'];
-      if (!empty($curGroup) && $curGroup !== 'Oversight' && module_open($curGroup)) { $want = []; foreach ($ROUTES as $k => $r) if ($r[2] === $curGroup) $want[$k] = explode(' ', str_replace(['Loan ', 'My '], '', (string)$r[3]))[0]; }
+      $bn = [['home', 'Home', 'home']];   // the same few places on every screen
+      $want = ['clients' => Sacco::wording('Clients')] + (Sacco::enabled() ? ['savings' => 'Savings', 'loans' => 'Loans'] : ['loans' => 'Loans', 'payments' => 'Payments']) + ['payments' => 'Payments', 'till' => 'Till', 'inbox' => 'Approvals', 'reports' => 'Reports', 'users' => 'Users', 'settings' => 'Settings'];
       foreach ($want as $k => $lbl) { if (count($bn) >= 4) break; if (isset($ROUTES[$k]) && (!$ROUTES[$k][1] || can_any($ROUTES[$k][1]))) $bn[] = [$k, $lbl, route_icon($k)]; }
   ?>
   <nav class="bottom-nav" aria-label="Main">

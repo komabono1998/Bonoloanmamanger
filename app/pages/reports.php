@@ -39,16 +39,16 @@ if ($id === '') {
         return;
     }
     $cats = ReportCatalog::byCategory();
-    $first = ''; foreach (ReportCatalog::CATEGORIES as $k => $_) { if (array_filter($cats[$k] ?? [], fn($r) => isset($mine[$r['id']]))) { $first = $k; break; } }
+    $first = ''; foreach (ReportCatalog::categories() as $k => $_) { if (array_filter($cats[$k] ?? [], fn($r) => isset($mine[$r['id']]))) { $first = $k; break; } }
     echo '<div class="rep-layout"><aside class="rep-rail"><div class="gsearch rep-search">' . icon('search', 18) . '<input type="search" placeholder="Find a report…" data-report-search aria-label="Search reports"></div>';
     echo '<div class="rep-rail-h">Report categories</div>';
     echo '<button type="button" class="rail-b" data-cat-filter=""><span class="rl">∗</span><span class="rn">All reports</span><span class="count">' . count($mine) . '</span></button>';
-    foreach (ReportCatalog::CATEGORIES as $k => [$name]) {
+    foreach (ReportCatalog::categories() as $k => [$name]) {
         $n = count(array_filter($cats[$k] ?? [], fn($r) => isset($mine[$r['id']])));
         if ($n) echo '<button type="button" class="rail-b' . ($k === $first ? ' on' : '') . '" data-cat-filter="' . $k . '"><span class="rl">' . $k . '</span><span class="rn">' . e(Sacco::wording($name)) . '</span><span class="count">' . $n . '</span></button>';
     }
     echo '</aside><div class="rep-main">';
-    foreach (ReportCatalog::CATEGORIES as $k => [$name, $desc]) {
+    foreach (ReportCatalog::categories() as $k => [$name, $desc]) {
         $items = array_filter($cats[$k] ?? [], fn($r) => isset($mine[$r['id']]));
         if (!$items) continue;
         echo '<section class="card rep-cat" id="cat-' . $k . '" data-report-cat data-cat="' . $k . '"' . ($k === $first ? '' : ' hidden') . '><div class="card-h"><h2><span class="rep-letter">' . $k . '</span> ' . e(Sacco::wording($name)) . '</h2><span class="muted">' . count($items) . ' report' . (count($items) === 1 ? '' : 's') . '</span></div><p class="muted" style="margin:-.3rem 0 .6rem">' . e($desc) . '</p><div class="rep-list">';
@@ -90,7 +90,7 @@ if (can('report.export')) {
     foreach (ReportRun::FORMATS as $fk => [$fl, $fi]) $act .= '<a href="' . e(url('export', ['kind' => 'report', 'format' => $fk] + $q)) . '">' . icon($fi, 15) . ' ' . e($fl) . '</a>';
     $act .= '<small>The file contains exactly what is on screen, with your filters.</small></div></details>';
 }
-page_head($def['title'], $act, ReportCatalog::CATEGORIES[$def['cat']][0] . ' · ' . $def['id']);
+page_head($def['title'], $act, ReportCatalog::categories()[$def['cat']][0] . ' · ' . $def['id']);
 
 // ---- filters
 $pick = fn(array $keys) => array_diff_key($q, array_flip($keys));
@@ -165,7 +165,7 @@ $facts = [
 $fl = ReportRun::filterText($def, $p); unset($fl['Period']);
 if ($fl) $facts['Filters'] = implode(' · ', array_map(fn($k, $v) => "$k: $v", array_keys($fl), $fl));
 echo '<div class="card report-doc" style="--bc:' . e(brand()['color']) . '">' . letterhead()
-    . '<div class="rep-banner"><div><span class="rep-id">' . e($def['id']) . '</span><h2>' . e($def['title']) . '</h2><small>' . e(Sacco::wording(ReportCatalog::CATEGORIES[$def['cat']][0])) . '</small></div>'
+    . '<div class="rep-banner"><div><span class="rep-id">' . e($def['id']) . '</span><h2>' . e($def['title']) . '</h2><small>' . e(Sacco::wording(ReportCatalog::categories()[$def['cat']][0])) . '</small></div>'
     . '<div class="rep-stamp">Generated ' . e(fmt_dt(now())) . '<br>by ' . e($u['full_name']) . '</div></div><div class="rep-facts">';
 foreach ($facts as $k => $v) echo '<div><span>' . e($k) . '</span><b>' . e($v) . '</b></div>';
 echo '</div>';

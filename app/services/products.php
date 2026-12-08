@@ -100,12 +100,18 @@ final class Products
         });
     }
 
+    /** The suggested products for this kind of institution: a SACCO is not offered business-lender products. */
+    public static function standard(): array
+    {
+        return Sacco::appraises() ? self::STANDARD : array_diff_key(self::STANDARD, ['Business Loan' => 1, 'Asset Financing' => 1]);
+    }
+
     /** Create the suggested standard products that do not exist yet (switched off, for the institution to review). Returns how many were created. */
     public static function seedStandard(): int
     {
         require_perm('settings.manage');
         $n = 0;
-        foreach (self::STANDARD as $name => $d) {
+        foreach (self::standard() as $name => $d) {
             if ((int)val('SELECT COUNT(*) FROM loan_products WHERE LOWER(name) = LOWER(?)', [$name])) continue;
             self::save($d + ['name' => $name, 'processing_pct' => setting('processing_fee_pct'), 'application_fee' => setting_int('application_fee'), 'inspection_fee' => setting_int('inspection_fee_default'), 'active' => 0], null);
             $n++;

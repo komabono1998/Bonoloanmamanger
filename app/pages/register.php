@@ -12,7 +12,7 @@ if ($enabled) post_action(function () {
         array_map('clean', array_intersect_key($_POST, array_flip(['institution_type', 'business_address', 'business_city', 'business_phone', 'business_email', 'registration_no', 'tax_id', 'interest_rate_pct', 'processing_fee_pct']))));
     $email = clean(post('email'));
     if ($email !== '' && mail_configured()) {   // a copy of the code in their inbox, in case the screen is closed
-        try { send_mail($email, 'Your organisation code for ' . clean(post('name')), mail_template('Your organisation is ready', '<p>Your sign-in code is <b style="font-size:1.3em">' . e((string)Tenancy::find($slug)['org_code']) . '</b>.</p><p>Staff type this code on the sign-in page, then their own username and password.</p>', 'Sign in', app_url('login', ['org' => (string)Tenancy::find($slug)['org_code']]))); } catch (Throwable $e) { error_log('Org code mail: ' . $e->getMessage()); }
+        try { send_mail($email, 'Your organisation code for ' . clean(post('name')), mail_template('Your organisation is ready', '<p>Your sign-in code is <b style="font-size:1.3em">' . e((string)Tenancy::find($slug)['org_code']) . '</b>.</p><p>Staff type this code on the sign-in page, then their own username and password.</p>', 'Sign in', signin_link((string)Tenancy::find($slug)['org_code']))); } catch (Throwable $e) { error_log('Org code mail: ' . $e->getMessage()); }
     }
     remember_organisation($slug);   // this device now opens straight to the new organisation's sign-in page
     return [null, url('register', ['created' => $slug])];
@@ -29,6 +29,8 @@ $created = $enabled ? Tenancy::find(strtolower(trim((string)get('created')))) : 
       <div class="org-code" id="org-code"><?= e($created['org_code']) ?></div>
       <button type="button" class="btn" data-copy="<?= e($created['org_code']) ?>"><?= icon('clipboard', 15) ?> Copy code</button>
     </div>
+    <h3 style="text-align:center">Your sign-in link</h3>
+    <?= signin_link_box(signin_link($created['org_code']), $created['name']) ?>
     <p class="muted" style="text-align:center">Write this code down. Everyone in <b><?= e($created['name']) ?></b> types it on the sign-in page, then their own username and password. You can see it again any time under <b>My account &amp; security</b> and <b>Settings &rarr; Institution profile</b>, and on the sign-in page under "Show organisation codes".</p>
     <p style="text-align:center"><a class="btn primary" href="<?= e(url('login', ['org' => $created['org_code']])) ?>">Continue to sign in</a></p>
   <?php elseif (!$enabled): ?>

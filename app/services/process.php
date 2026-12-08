@@ -19,6 +19,15 @@ class Process
         'authorise' => ['Authorise disbursement', 'Pre-disbursement authority', ['loan.disburse.authorize']],
         'disburse' => ['Release the funds (disburse)', 'Payment, voucher and loan account activation', ['loan.disburse', 'till.use']],
     ];
+    /** The steps this kind of institution has: a SACCO registers no collateral and records no credit assessment. */
+    public static function steps(): array
+    {
+        if (Sacco::appraises()) return self::STEPS;
+        $steps = array_diff_key(self::STEPS, ['collateral' => 1, 'assessment' => 1]);
+        $steps['application'][1] = 'Loan application, links to member and guarantors';
+        return $steps;
+    }
+
     /** The roles that can carry steps of the process: every role of the organisation except the all-powerful administrator and the read-only auditor. */
     public static function roles(): array
     {
@@ -47,7 +56,7 @@ class Process
         $m = [];
         foreach (self::roles() as $role) {
             $have = array_column(rows('SELECT permission FROM role_permissions WHERE role = ?', [$role]), 'permission');
-            foreach (self::STEPS as $k => [, , $perms]) $m[$role][$k] = !array_diff($perms, $have);
+            foreach (self::steps() as $k => [, , $perms]) $m[$role][$k] = !array_diff($perms, $have);
         }
         return $m;
     }
@@ -59,9 +68,9 @@ class Process
             $roles = array_column(rows('SELECT role FROM roles'), 'role');
             foreach (self::roles() as $role) {
                 if (!in_array($role, $roles, true)) continue;
-                $want = array_values(array_intersect(array_keys(self::STEPS), $assign[$role] ?? []));
-                $grant = []; foreach ($want as $k) foreach (self::STEPS[$k][2] as $p) $grant[$p] = true;
-                $all = []; foreach (self::STEPS as [, , $perms]) foreach ($perms as $p) $all[$p] = true;
+                $want = array_values(array_intersect(array_keys(self::steps()), $assign[$role] ?? []));
+                $grant = []; foreach ($want as $k) foreach (self::steps()[$k][2] as $p) $grant[$p] = true;
+                $all = []; foreach (self::steps() as [, , $perms]) foreach ($perms as $p) $all[$p] = true;
                 foreach (array_keys($all) as $p) {
                     // 'loan.view', 'client.view' and 'till.use' are shared with other work; only revoke them when no other held step needs them
                     if (isset($grant[$p])) q('INSERT INTO role_permissions(role, permission) VALUES (?, ?) ON CONFLICT (role, permission) DO NOTHING', [$role, $p]);
@@ -93,7 +102,7 @@ class Process
         $people = [];
         foreach (rows("SELECT id FROM users WHERE status = 'active' AND role <> 'System Administrator'") as $u) $people[] = user_permissions((int)$u['id']);
         $out = [];
-        foreach (self::STEPS as $k => [$label, , $perms]) {
+        foreach (self::steps() as $k => [$label, , $perms]) {
             if (in_array($k, ['clients', 'guarantors', 'collateral'], true)) continue;   // supporting steps: the loan can wait for them
             $ok = false; foreach ($people as $p) if (!array_diff($perms, $p)) { $ok = true; break; }
             if (!$ok) $out[] = $label;
@@ -105,7 +114,7 @@ class Process
     public static function uncovered(): array
     {
         $m = self::matrix(); $out = [];
-        foreach (self::STEPS as $k => [$label]) {
+        foreach (self::steps() as $k => [$label]) {
             $any = false; foreach (self::roles() as $r) if (!empty($m[$r][$k])) $any = true;
             if (!$any) $out[] = $label;
         }

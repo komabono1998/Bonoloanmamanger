@@ -2522,6 +2522,16 @@ Gl::postPending();
 eq([Sacco::balance($m, 'savings'), $gl('2300')], [150000, 150000], 'a reversal restores both the balance and the ledger');
 eq(array_values(array_filter(Backup::integrityReport(), fn($i) => str_contains($i[0], 'Savings'))), [], 'every savings transaction agrees with the cash records');
 throws(fn() => q('UPDATE member_transactions SET amount = 1 WHERE id = ?', [$dep]), 'cannot be modified', 'savings history cannot be edited');
+// no credit assessment, collateral or business-lender products in a SACCO
+set_setting('assessment_required', '1', null, false); set_setting('wf_collateral', 'required', null, false);
+$mf = ['assessment' => ['assessment', 'loan.assess', 'Lending', 'Credit Assessment'], 'securities' => ['securities', 'loan.view', 'Lending', 'Securities'], 'clients' => ['clients', 'client.view', 'Lending', 'Clients'], 'savings' => ['savings', 'savings.view', 'Collections', 'Savings & Shares']];
+eq(array_keys(Sacco::arrange($mf)), ['clients', 'savings'], 'a SACCO has no Credit Assessment or Securities screen');
+ok(!Loans::assessmentRequired(), 'a SACCO needs no credit assessment, whatever the policy setting says');
+eq(Workflow::prerequisites(['id' => 0, 'client_id' => $m, 'product_id' => null, 'officer_id' => $cash, 'amount_requested' => 100000, 'approved_principal' => 0])[4]['state'], 'na', 'nor collateral');
+ok(!isset(Process::steps()['assessment']) && !isset(Process::steps()['collateral']) && isset(Process::steps()['approve']), 'the loan process steps leave both out');
+eq(array_keys(array_intersect_key(Products::standard(), ['Business Loan' => 1, 'Asset Financing' => 1, 'Salary Loan' => 1])), ['Salary Loan'], 'business and asset finance products are not offered');
+ok(!ReportCatalog::get('GC-02') && ReportCatalog::get('GC-01') && ReportCatalog::categories()['I'][0] === 'Guarantor Reports', 'there are no collateral reports');
+set_setting('wf_collateral', 'optional', null, false);
 // a SACCO has its own modules
 $stub = ['clients' => ['clients', 'client.view', 'Lending', 'Clients'], 'loans' => ['loans', 'loan.view', 'Lending', 'Loan Applications'],
     'savings' => ['savings', 'savings.view', 'Collections', 'Savings & Shares'], 'payments' => ['payments', 'payment.view', 'Collections', 'Payments']];
@@ -2537,6 +2547,19 @@ ok(!module_open('Savings') && module_open('Cash'), "the SACCO administrator's ch
 set_setting('role_modules', '', null, false); set_setting('role_modules_sacco', '', null, false);
 tenant_use(null); $_SESSION = [];
 eq([array_keys(Sacco::arrange($stub)), Sacco::arrange($stub)['clients'][2], Sacco::groupLabel('Lending')], [['clients', 'loans', 'payments'], 'Lending', 'Lending'], 'a microfinance institution keeps its own modules, unchanged');
+ok(Sacco::appraises() && count(Process::steps()) === 9 && count(Products::standard()) === 7 && ReportCatalog::get('GC-02'), 'and its assessment, collateral, products and reports');
+
+section('Two-step sign-in setup: QR code');
+$long = 'NORTHERN EXAMPLE FILM MAKERS SAVINGS AND CREDIT COOPERATIVE SOCIETY LIMITED';
+$uri = Mfa::uri('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', 'someone', $long);
+ok(str_starts_with($uri, 'otpauth://totp/') && str_contains($uri, 'secret=ABCDEFGHIJKLMNOPQRSTUVWXYZ234567') && str_ends_with($uri, 'issuer=NORTHERN%20EXAMPLE%20FILM%20MAKERS'), 'a long organisation name is cut at a word in the setup link');
+ok(str_contains(Mfa::uri('AB', 'u', 'Short Name'), 'issuer=Short%20Name'), 'a short name is kept whole');
+$qm = Qr::matrix($uri); $n = count($qm);
+$finder = fn(int $x, int $y) => $qm[$y][$x] && !$qm[$y + 1][$x + 1] && $qm[$y + 3][$x + 3] && $qm[$y + 6][$x + 6];
+ok(($n - 17) % 4 === 0 && $n <= 57 && $finder(0, 0) && $finder($n - 7, 0) && $finder(0, $n - 7), 'the setup link becomes a compact QR code with its three corner squares');
+// a fixed message must keep producing the same picture (checked against an independent encoder when it was written)
+eq(hash('sha256', implode('', array_map(fn($r) => implode('', array_map('intval', $r)), Qr::matrix('otpauth://totp/test?secret=abc', 2)))), 'f1d41bc661cc1cd3dd4b6d2a1c1e74f406f521e8fe0c88fd6da9a8b95fac1fc4', 'the encoding has not changed');
+ok(str_starts_with(Qr::svg($uri), '<svg') && Qr::svg(str_repeat('a', 700)) === '', 'it is drawn as a picture; text too long gives none, so the key is shown instead');
 
 section('Code health: no PHP warnings, notices or deprecations during the whole run');
 ok(!$phpIssues, 'the suite ran without a single PHP warning or notice' . ($phpIssues ? ' — first: ' . implode(' | ', array_slice(array_unique($phpIssues), 0, 5)) : ''));

@@ -176,6 +176,16 @@ final class ReportCatalog
         ];
     }
 
+    private const COLLATERAL_REPORTS = ['GC-02', 'GC-03', 'GC-04', 'GC-06'];   // a SACCO takes no collateral
+
+    /** The report categories, named for this kind of institution. */
+    public static function categories(): array
+    {
+        $c = self::CATEGORIES;
+        if (!Sacco::appraises()) $c['I'] = ['Guarantor Reports', 'Guarantor register and expiring documents.'];
+        return $c;
+    }
+
     public static function all(): array
     {
         static $made = [];
@@ -183,6 +193,7 @@ final class ReportCatalog
         if (isset($made[$kind])) return $made[$kind];
         $c = [];
         foreach (self::defs() as $id => [$title, $info, $engine, $filters, $note]) {
+            if ($kind === 'sacco' && in_array($id, self::COLLATERAL_REPORTS, true)) continue;
             $cat = match (substr($id, 0, 2)) { 'LP' => 'A', 'CL' => 'B', 'LA' => 'C', 'CR' => 'D', 'AR' => 'E', 'FN' => 'F', 'EO' => 'G', 'BP' => 'H', 'GC' => 'I', 'MR' => 'J', 'AU' => 'K', 'DO' => 'L' };
             $c[$id] = ['id' => $id, 'cat' => $cat, 'title' => Sacco::wording($title), 'info' => Sacco::wording($info), 'engine' => $engine, 'filters' => $filters, 'note' => $note, 'available' => $engine !== null];
         }

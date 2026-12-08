@@ -6,7 +6,7 @@ $a = get('a');
 if ($a === 'save') post_action(function () {
     require_perm('settings.manage');
     $assign = [];
-    foreach (Process::roles() as $role) foreach (array_keys(Process::STEPS) as $step) if (!empty($_POST['m'][$role][$step])) $assign[$role][] = $step;
+    foreach (Process::roles() as $role) foreach (array_keys(Process::steps()) as $step) if (!empty($_POST['m'][$role][$step])) $assign[$role][] = $step;
     Process::apply($assign);
     set_setting('process_profile', 'custom', uid());
     $gaps = Process::uncovered();
@@ -36,7 +36,7 @@ form_open(url('process', ['a' => 'save']));
 echo '<div style="grid-column:1/-1;overflow-x:auto"><table class="tbl"><thead><tr><th>Step of the loan process</th>';
 foreach (Process::roles() as $r) echo '<th class="r">' . e($r) . '</th>';
 echo '</tr></thead><tbody>';
-foreach (Process::STEPS as $k => [$label, $about, $perms]) {
+foreach (Process::steps() as $k => [$label, $about, $perms]) {
     echo '<tr><td><b>' . e($label) . '</b><br><small class="muted">' . e($about) . '</small></td>';
     foreach (Process::roles() as $r) echo '<td class="r"><input type="checkbox" name="m[' . e($r) . '][' . e($k) . ']" value="1"' . (!empty($m[$r][$k]) ? ' checked' : '') . ' aria-label="' . e($r . ': ' . $label) . '"></td>';
     echo '</tr>';

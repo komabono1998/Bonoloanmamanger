@@ -26,8 +26,9 @@ if ($a === 'new' || $a === 'edit') {
         if ($client['status'] !== 'Active') echo '<div class="notice bad">This client is ' . e(strtolower($client['status'])) . '; new loans cannot be created.</div>';
     }
     echo '<nav class="tabs app-steps"><a class="on" href="#">1 &middot; Application details</a>';
-    foreach (['guarantors' => '2 · Guarantors', 'securities' => '3 · Security', 'documents' => '4 · Documents'] as $tk => $tl) echo $id ? '<a href="' . e(url('loan', ['id' => $id, 'tab' => $tk])) . '">' . $tl . '</a>' : '<span class="off" title="Save the application first">' . $tl . '</span>';
-    echo '</nav>' . ($id ? '' : '<p class="muted" style="margin:-.4rem 0 .8rem">Save the application as a draft and the Guarantors, Security and Documents tabs open straight away so everything is linked to it.</p>');
+    $steps = Sacco::appraises() ? ['guarantors' => '2 · Guarantors', 'securities' => '3 · Security', 'documents' => '4 · Documents'] : ['guarantors' => '2 · Guarantors', 'documents' => '3 · Documents'];
+    foreach ($steps as $tk => $tl) echo $id ? '<a href="' . e(url('loan', ['id' => $id, 'tab' => $tk])) . '">' . $tl . '</a>' : '<span class="off" title="Save the application first">' . $tl . '</span>';
+    echo '</nav>' . ($id ? '' : '<p class="muted" style="margin:-.4rem 0 .8rem">Save the application as a draft and the Guarantors' . (Sacco::appraises() ? ', Security' : '') . ' and Documents tabs open straight away so everything is linked to it.</p>');
     echo '<div class="card">';
     $capCfg = ['rate' => (float)setting('interest_rate_pct'), 'method' => setting('interest_method'), 'products' => []];
     foreach (Products::all(true) as $pp) $capCfg['products'][$pp['id']] = ['rate' => (float)bp_to_pct((int)$pp['rate_bp']), 'method' => $pp['interest_method'], 'fixed' => (int)$pp['fixed_interest']];
@@ -64,7 +65,7 @@ if ($a === 'new' || $a === 'edit') {
     echo '<span></span>';
     field('existing_loans_info', 'Existing loan information', ['type' => 'textarea', 'value' => $v('existing_loans_info'), 'span' => 2]);
     echo '<div class="fld span4" data-cap-out></div>';
-    field('security_offered', 'Security offered', ['type' => 'textarea', 'value' => $v('security_offered'), 'span' => 2, 'help' => 'Formal collateral and guarantors are registered on the loan after saving.']);
+    if (Sacco::appraises()) field('security_offered', 'Security offered', ['type' => 'textarea', 'value' => $v('security_offered'), 'span' => 2, 'help' => 'Formal collateral and guarantors are registered on the loan after saving.']);
     field('officer_comments', 'Officer comments', ['type' => 'textarea', 'value' => $v('officer_comments'), 'span' => 4]);
     echo '<div class="form-actions">'; submit_btn('Save as draft');
     echo '<button type="submit" class="btn" name="submit_now" value="1">Save &amp; submit for review</button>'; echo '</div>';

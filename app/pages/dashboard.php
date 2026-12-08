@@ -258,7 +258,7 @@ filter_bar($filters, $f + ['branch' => $chosen ?: ''], 'dashboard');
 <div class="section-t">Loans</div>
 <div class="kpis">
   <?= kpi('Applications awaiting review', num($cnt("l.status IN ('Draft','Submitted','Returned for Correction')")), 'Draft, submitted or returned', 'warn') ?>
-  <?= kpi('Loans awaiting approval', num($cnt("l.status = 'Under Review'")), 'Assessed, with the manager', 'warn') ?>
+  <?= kpi('Loans awaiting approval', num($cnt(Sacco::appraises() ? "l.status = 'Under Review'" : "l.status IN ('Submitted','Under Review')")), Sacco::appraises() ? 'Assessed, with the manager' : 'With the manager', 'warn') ?>
   <?= kpi('Escalated to COO', num($cnt("l.status IN ('Submitted','Under Review') AND l.escalated_at IS NOT NULL")), '', 'warn') ?>
   <?= kpi('Approved, awaiting disbursement', num($cnt("l.status = 'Approved'")), '', 'info') ?>
   <?= kpi('Active loans', num($cnt($openLoans))) ?>

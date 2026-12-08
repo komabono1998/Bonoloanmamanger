@@ -45,8 +45,8 @@ page_head('Multi-factor authentication', btn('My account', url('account')), 'A s
 if (!empty($_SESSION['mfa_enroll'])) echo '<div class="notice bad">Your role requires multi-factor authentication. Complete the setup below to continue using the system.</div>';
 
 if (!empty($_SESSION['recovery_codes'])) {
-    echo '<div class="card"><h2>Recovery codes — save them now</h2><p class="muted">Each code works once if you lose your phone. They are shown only this one time. Store them somewhere safe (not on the same phone).</p><div class="secret mono">'
-        . implode(' &nbsp; ', array_map('e', $_SESSION['recovery_codes'])) . '</div></div>';
+    echo '<div class="card"><h2>Recovery codes — save them now</h2><p class="muted">Each code works once if you lose your phone. They are shown only this one time. Store them somewhere safe (not on the same phone).</p><div class="secret mono recovery">'
+        . implode(' ', array_map(fn($c) => '<span>' . e($c) . '</span>', $_SESSION['recovery_codes'])) . '</div></div>';
     unset($_SESSION['recovery_codes']);
 }
 
@@ -57,9 +57,14 @@ if (!$u['mfa_enabled']) {
         echo '<form method="post" action="' . e(url('mfa', ['a' => 'start'])) . '">' . csrf_field() . '<button class="btn primary">Begin setup</button></form></div>';
     } else {
         $uri = Mfa::uri($secret, $u['username'], business_name());
-        echo '<div class="card"><h2>1. Add the account to your app</h2><p>In the app choose <b>Enter a setup key</b> (or add manually) and type this key. Account name: <b>' . e($u['username']) . '</b>, type: <b>time-based</b>.</p>'
-            . '<div class="secret mono">' . e(trim(chunk_split($secret, 4, ' '))) . '</div>'
-            . '<p class="muted" style="margin-top:.6rem">Setup link (for apps that accept it): <span class="mono" style="word-break:break-all">' . e($uri) . '</span></p></div>';
+        $qr = Qr::svg($uri, 232, 'QR code for your authenticator app');
+        echo '<div class="card"><h2>1. Scan this with your phone</h2><p>Open <b>Google Authenticator</b> or <b>Microsoft Authenticator</b>, tap <b>+</b>, choose <b>Scan a QR code</b> and point the camera here.</p>'
+            . '<div class="mfa-qr">' . ($qr !== '' ? $qr : '<p class="muted">The code could not be drawn. Type the key below instead.</p>') . '</div>'
+            . '<p><a class="btn" href="' . e($uri) . '">Reading this on the phone? Open the authenticator app</a></p>'
+            . '<details' . ($qr === '' ? ' open' : '') . '><summary>Cannot scan? Type a key instead</summary><p>In the app choose <b>Enter a setup key</b>. Account name: <b>' . e($u['username']) . '</b>, type: <b>time-based</b>.</p>'
+            . '<div class="secret mono">' . e(trim(chunk_split($secret, 4, ' '))) . '</div><p><button type="button" class="btn sm" data-copy="' . e($secret) . '">Copy the key</button></p></details>'
+            . '<p class="muted">Keep this code and key private: do not send or screenshot them.</p>'
+            . '<form method="post" action="' . e(url('mfa', ['a' => 'start'])) . '">' . csrf_field() . '<button class="btn sm">Make a new code</button></form></div>';
         echo '<div class="card"><h2>2. Confirm</h2>';
         form_open(url('mfa', ['a' => 'confirm']), ['attrs' => 'style="grid-template-columns:1fr 1fr"']);
         field('code', '6-digit code from the app', ['required' => true, 'attrs' => 'autocomplete="one-time-code" inputmode="numeric"']);

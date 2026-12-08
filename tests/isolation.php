@@ -88,6 +88,28 @@ step('one organisation\'s password does not open another with the same username'
     return !$w->login('admin', $pw, '', $org['b']['t']['org_code']);
 })());
 
+echo "== Each organisation's own sign-in link\n";
+$link = fn(Web $w): string => preg_match('~data-copy="(http[^"\n]*/\?org=[^"\n]+)"~', $w->body, $m) ? html_entity_decode($m[1]) : '';
+$w = $org['a']['w'];
+$w->get($w->url('users'));
+$mine = $link($w);
+step('the user list shows this organisation\'s own link', str_ends_with($mine, '/?org=' . $org['a']['t']['org_code']), $mine);
+$w->get($w->url('users', ['a' => 'new']));
+tenant_use($org['a']['t']); $hq = (int)val('SELECT MIN(id) FROM branches'); tenant_use(null);
+$w->submit('a=create', ['full_name' => 'Linked Person', 'username' => 'linked', 'role' => 'Branch Manager', 'password' => 'Temporary-Pass-73!k', 'branches[]' => [$hq], 'primary_branch' => $hq]);
+step('a new profile comes with the link and a message to send', $link($w) === $mine && str_contains($w->body, 'Your username: linked') && !str_contains($w->body, 'Temporary-Pass-73!k'), $w->flashText());
+$p = new Web($base);
+$p->get($mine);
+step('the link opens that organisation\'s sign-in page, no code to type', str_contains($p->title(), 'Sign in') && str_contains($p->body, e($org['a']['name'])) && str_contains($p->body, 'id="org-field" hidden'), $p->lastUrl);
+$p->submitByField('password', ['username' => 'linked', 'password' => 'Temporary-Pass-73!k']);
+step('the new person signs in from the link', !str_contains($p->title(), 'Sign in') && !str_contains($p->body, 'Incorrect username'), $p->flashText());
+$p = new Web($base);
+$p->get($base . '/?org=' . rawurlencode((string)Tenancy::primaryCode()));
+step('the main organisation has a link too', str_contains($p->body, 'Flow Test Finance') && !str_contains($p->body, 'not recognised'), $p->lastUrl);
+$p = new Web($base);
+$p->get($base . '/?org=NO-SUCH1');
+step('a wrong link says so and names no organisation', str_contains($p->body, 'not recognised') && (bool)preg_match('~<h1[^>]*>Sign in</h1>~', $p->body), $p->title());
+
 echo "== The scheduled backup covers every organisation\n";
 $out = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/../tools/scheduled_backup.php'));
 step('both new organisations and the main one are backed up', str_contains($out, $org['a']['name'] . ': Backup OK') && str_contains($out, $org['b']['name'] . ': Backup OK') && str_contains($out, 'Flow Test Finance: Backup OK') && !str_contains($out, 'FAILED'), trim($out));

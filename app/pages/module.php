@@ -34,7 +34,7 @@ if (Sacco::enabled()) {
         'actions' => [['savings', [], 'Deposit or withdraw', 'dollar', 'savings.post'], ['savings', [], 'Member statements', 'clipboard', 'savings.view']],
         'figures' => 'savings.view',
         'about' => ['savings' => 'Balances, statements and new transactions']];
-    $MODULES['lending'] = ['title' => 'Member Loans', 'intro' => 'Loan applications by members: assessment, approval and disbursement.', 'reports' => ['C', 'A', 'I'],
+    $MODULES['lending'] = ['title' => 'Member Loans', 'intro' => 'Loan applications by members: approval and disbursement.', 'reports' => ['C', 'A', 'I'],
         'actions' => array_values(array_filter($MODULES['lending']['actions'], fn($a) => $a[0] !== 'clients'))] + $MODULES['lending'];
     $MODULES['collections'] = ['title' => 'Loan Repayments'] + $MODULES['collections'];
 }
@@ -207,7 +207,7 @@ if ($mineReports) {
     $byCat = [];
     foreach ($mineReports as $r) $byCat[$r['cat']][] = $r;
     foreach ($byCat as $cat => $list) {
-        echo '<details class="card mod-reports"' . ($cat === array_key_first($byCat) ? ' open' : '') . '><summary><b>' . e(Sacco::wording(ReportCatalog::CATEGORIES[$cat][0])) . '</b> <span class="muted">' . count($list) . '</span></summary><div class="rep-list">';
+        echo '<details class="card mod-reports"' . ($cat === array_key_first($byCat) ? ' open' : '') . '><summary><b>' . e(Sacco::wording(ReportCatalog::categories()[$cat][0])) . '</b> <span class="muted">' . count($list) . '</span></summary><div class="rep-list">';
         foreach ($list as $r) {
             echo '<a class="rep-item" href="' . e(url('reports', ['r' => $r['id']])) . '"><span class="rep-id">' . e($r['id']) . '</span><span class="rep-body"><b>' . e($r['title']) . '</b><small>' . e($r['info']) . '</small></span><span class="rep-go">' . icon('chevron', 16) . '</span></a>';
         }

@@ -30,7 +30,7 @@ if ($id) {
     if ($stale && !is_post()) { flash('info', $l['loan_no'] . ' is no longer waiting for approval (status: ' . $l['status'] . '). Here is the loan file.'); redirect(url('loan', ['id' => $id])); }
     if (!in_array($l['status'], ['Submitted', 'Under Review', 'Approved'], true)) throw new AppError('This loan is not awaiting approval (status: ' . $l['status'] . ').');
     if ($isAdjust && !can('loan.adjust')) throw new AppError('This loan is already approved. You do not have permission to adjust approved terms.');
-    if (!$assess) echo '<div class="notice">No credit assessment has been recorded.' . (setting('assessment_required') === '1' ? ' Approval needs an authorized exception reason.' : '') . '</div>';
+    if (!$assess) { if (Sacco::appraises()) echo '<div class="notice">No credit assessment has been recorded.' . (Loans::assessmentRequired() ? ' Approval needs an authorized exception reason.' : '') . '</div>'; }
     else echo '<div class="notice info">Assessment by <b>' . e($assess['assessor']) . '</b>: <b>' . e($assess['recommendation']) . '</b>, recommended ' . ugx($assess['recommended_amount']) . ', disposable income ' . ugx($assess['disposable_income']) . ', security value ' . ugx($assess['security_value']) . '.</div>';
     $ex = Loans::clientExposure((int)$l['client_id'], $id);
     if ($ex['overdue_count']) echo '<div class="notice bad">This client has ' . $ex['overdue_count'] . ' overdue loan(s) and owes ' . ugx($ex['outstanding']) . '.</div>';
@@ -50,8 +50,10 @@ if ($id) {
                   ORDER BY a.id DESC", [$l['client_id'], $id, $id]);
     $gs = rows("SELECT lg.*, g.guarantor_no, g.surname || ' ' || g.first_name AS name, g.phone, g.nin, v.full_name AS ver_by FROM loan_guarantors lg JOIN guarantors g ON g.id = lg.guarantor_id LEFT JOIN users v ON v.id = lg.verified_by WHERE lg.loan_id = ? AND lg.status = 'Active' ORDER BY lg.id", [$id]);
     $secs = rows("SELECT s.*, g.surname || ' ' || g.first_name AS guarantor_name FROM securities s LEFT JOIN guarantors g ON g.id = s.guarantor_id WHERE s.loan_id = ? ORDER BY s.id", [$id]);
-    $rtab = in_array(get('rtab'), ['documents', 'guarantors', 'security'], true) ? get('rtab') : 'review';
-    tabs(['review' => 'Decision', 'documents' => 'Documents attached (' . count($docs) . ')', 'guarantors' => 'Guarantors (' . count($gs) . ')', 'security' => 'Security (' . count($secs) . ')'], $rtab, 'rtab');
+    $rtabs = ['review' => 'Decision', 'documents' => 'Documents attached (' . count($docs) . ')', 'guarantors' => 'Guarantors (' . count($gs) . ')', 'security' => 'Security (' . count($secs) . ')'];
+    if (!Sacco::appraises()) unset($rtabs['security']);
+    $rtab = isset($rtabs[get('rtab')]) ? get('rtab') : 'review';
+    tabs($rtabs, $rtab, 'rtab');
     if ($rtab !== 'review') {
         $stg = Workflow::prerequisites($l);
         $issues = []; foreach ([2, 3, 4] as $n) foreach ($stg[$n]['issues'] as $m) $issues[$n][] = $m;
@@ -100,9 +102,9 @@ if ($id) {
         field('other_fees', 'Other authorized deductions (UGX)', ['type' => 'money', 'value' => $cur['other_fees']]);
         field('other_fees_note', 'Describe other deductions', []);
         field('fees_deducted', 'Fees are deducted from the principal at disbursement', ['type' => 'checkbox', 'value' => $cur['fees_deducted'] ? '1' : '0', 'span' => 2]);
-        field('change_reason', $isAdjust ? 'Reason for adjusting the approved terms' : 'Reason (required if amount/terms differ from the recommendation)', ['span' => 2, 'required' => $isAdjust]);
+        field('change_reason', $isAdjust ? 'Reason for adjusting the approved terms' : (Sacco::appraises() ? 'Reason (required if amount/terms differ from the recommendation)' : 'Reason (required if amount/terms differ from the request or standard terms)'), ['span' => 2, 'required' => $isAdjust]);
         field('comments', 'Approval comments', ['type' => 'textarea', 'span' => 2]);
-        if (!$assess && setting('assessment_required') === '1') {
+        if (!$assess && Loans::assessmentRequired()) {
             field('exception', 'Approve without assessment (authorized exception)', ['type' => 'checkbox', 'span' => 2]);
             field('exception_reason', 'Exception reason', ['span' => 2]);
         }
@@ -123,7 +125,7 @@ if ($id) {
             echo '<div class="grid g2"><div class="card"><h2>Return for correction</h2>';
             form_open(url('approvals', ['id' => $id]), ['attrs' => 'style="grid-template-columns:1fr"']);
             field('decision', '', ['type' => 'hidden', 'value' => 'return']);
-            field('stage', 'Return to stage (its records must then be verified again)', ['type' => 'select', 'options' => ['kyc' => '2 · KYC & documents', 'guarantors' => '3 · Guarantors', 'collateral' => '4 · Collateral / security', 'application' => '5 · Loan application', 'assessment' => '6 · Credit assessment'], 'value' => 'application']);
+            field('stage', 'Return to stage (its records must then be verified again)', ['type' => 'select', 'options' => Sacco::appraises() ? ['kyc' => '2 · KYC & documents', 'guarantors' => '3 · Guarantors', 'collateral' => '4 · Collateral / security', 'application' => '5 · Loan application', 'assessment' => '6 · Credit assessment'] : ['kyc' => '2 · KYC & documents', 'guarantors' => '3 · Guarantors', 'application' => '4 · Loan application'], 'value' => 'application']);
             field('reason', 'What must the officer correct?', ['type' => 'textarea', 'required' => true]);
             echo '<div class="form-actions">'; submit_btn('Return to officer', 'default'); echo '</div>'; form_close();
             echo '</div><div class="card"><h2>Reject</h2>';
@@ -143,7 +145,7 @@ $list = rows("SELECT l.id, l.loan_no, c.full_name, l.amount_requested, l.status,
               (SELECT recommendation || ' · ' || recommended_amount FROM credit_assessments a WHERE a.loan_id = l.id ORDER BY a.id DESC LIMIT 1) AS rec
               FROM loans l JOIN clients c ON c.id = l.client_id JOIN users u ON u.id = l.officer_id WHERE l.status IN ('Submitted','Under Review') AND " . branch_scope('l.branch_id') . ' ORDER BY l.id');
 if (!Approvals::isTop(Approvals::authority())) $list = array_values(array_filter($list, fn($r) => Approvals::required('loan', (int)$r['amount_requested'], (int)val('SELECT branch_id FROM loans WHERE id = ?', [$r['id']])) === 'Branch Manager' && !val('SELECT escalated_at FROM loans WHERE id = ?', [$r['id']])));
-data_table(['loan_no' => 'Loan', 'full_name' => 'Client', 'application_date' => ['Applied', 'date'], 'amount_requested' => ['Requested', 'money'], 'officer' => 'Officer', 'rec' => 'Assessment', 'status' => ['Status', 'badge']],
+data_table(['loan_no' => 'Loan', 'full_name' => 'Client', 'application_date' => ['Applied', 'date'], 'amount_requested' => ['Requested', 'money'], 'officer' => 'Officer'] + (Sacco::appraises() ? ['rec' => 'Assessment'] : []) + ['status' => ['Status', 'badge']],
     $list, ['link' => fn($r) => url('approvals', ['id' => $r['id']]), 'empty' => 'Nothing is waiting for approval.', 'class' => 'nofilter']);
 echo '</div><div class="card"><h2>Approved — awaiting acceptance / disbursement</h2>';
 $ap = rows("SELECT l.id, l.loan_no, c.full_name, l.approved_principal, l.net_disbursement, l.acceptance_status, l.offer_expiry, l.approval_date FROM loans l JOIN clients c ON c.id = l.client_id WHERE l.status = 'Approved' AND " . branch_scope('l.branch_id') . " ORDER BY l.id");

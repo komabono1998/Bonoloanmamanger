@@ -193,7 +193,9 @@ if ($a === 'view') {
         'Emergency contact' => e(trim(($c['emergency_name'] ?? '') . ($c['emergency_relationship'] ? ' (' . $c['emergency_relationship'] . ')' : '') . ($c['emergency_phone'] ? ' · ' . $c['emergency_phone'] : ''))),
         'Business' => e(trim(($c['business_name'] ?? '') . ($c['business_location'] ? ' · ' . $c['business_location'] : '')))], 3);
     echo '</div></div></div>';
-    tabs(['overview' => 'Overview', 'kyc' => 'KYC & documents', 'loans' => 'Loans', 'payments' => 'Payments & receipts', 'transactions' => 'Transactions', 'guarantors' => 'Guarantors', 'securities' => 'Securities', 'credits' => 'Credits & statements', 'admin' => 'Status & photo'], $tab);
+    $ctabs = ['overview' => 'Overview', 'kyc' => 'KYC & documents', 'loans' => 'Loans', 'payments' => 'Payments & receipts', 'transactions' => 'Transactions', 'guarantors' => 'Guarantors', 'securities' => 'Securities', 'credits' => 'Credits & statements', 'admin' => 'Status & photo'];
+    if (!Sacco::appraises()) unset($ctabs['securities']);
+    tabs($ctabs, $tab);
 
     if ($tab === 'overview') {
         $ex = Loans::clientExposure($id);
@@ -269,7 +271,7 @@ if ($a === 'view') {
         data_table(['guarantor_no' => 'Guarantor', 'name' => 'Name', 'phone' => 'Phone', 'loan_no' => 'Loan', 'guarantee_amount' => ['Guaranteed', 'money'], 'status' => ['Status', 'badge']], $gs,
             ['link' => fn($r) => url('guarantors', ['a' => 'view', 'id' => $r['id']]), 'empty' => 'No guarantors linked.']);
     }
-    if ($tab === 'securities') {
+    if ($tab === 'securities' && Sacco::appraises()) {
         $ss = rows("SELECT s.id, s.security_no, s.type, s.description, s.est_value, s.owner_type, s.status, l.loan_no FROM securities s JOIN loans l ON l.id = s.loan_id WHERE s.client_id = ? ORDER BY s.id DESC", [$id]);
         data_table(['security_no' => 'Security', 'type' => 'Type', 'description' => 'Description', 'owner_type' => 'Owner', 'est_value' => ['Est. value', 'money'], 'loan_no' => 'Loan', 'status' => ['Status', 'badge']], $ss,
             ['empty' => 'No securities registered.']);

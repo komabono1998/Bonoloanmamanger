@@ -144,6 +144,8 @@ final class Loans
     }
 
     // ---------------------------------------------------------------- assessment
+    public static function assessmentRequired(): bool { return Sacco::appraises() && setting('assessment_required') === '1'; }
+
     public static function latestAssessment(int $loanId): ?array
     {
         return row('SELECT a.*, u.full_name AS assessor FROM credit_assessments a JOIN users u ON u.id = a.assessed_by WHERE a.loan_id = ? ORDER BY a.id DESC LIMIT 1', [$loanId]);
@@ -169,6 +171,7 @@ final class Loans
     public static function recordAssessment(int $id, array $in): void
     {
         require_perm('loan.assess');
+        must(Sacco::appraises(), 'A SACCO does not use credit assessments.');
         $l = self::get($id);
         must(in_array($l['status'], ['Submitted', 'Under Review'], true), 'Assessments can only be recorded for submitted applications.');
         $rec = $in['recommendation'] ?? '';
@@ -262,7 +265,7 @@ final class Loans
         must((int)$l['officer_id'] !== (int)uid(), 'You cannot approve a loan application that you originated.');
         Workflow::gate($l, 4, $isAdjust ? 'have its terms adjusted' : 'be approved');
         $assess = self::latestAssessment($id);
-        if (!$assess && setting('assessment_required') === '1') {
+        if (!$assess && self::assessmentRequired()) {
             must(!empty($in['exception']) && trim($in['exception_reason'] ?? '') !== '', 'A credit assessment is required before approval (or record an authorized exception reason).');
         }
         $def = self::defaultTerms($l);

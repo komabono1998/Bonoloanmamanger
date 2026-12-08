@@ -19,7 +19,7 @@ if (request_is_https()) header('Strict-Transport-Security: max-age=31536000; inc
 
 // page => [file, permission ('a|b' = any of; null = any signed-in user), menu group, menu label]
 $ROUTES = [
-    'home'          => ['home', null, null, null],           // the module launcher shown after sign-in
+    'home'          => ['home', null, null, null],           // the first screen after sign-in
     'dashboard'     => ['dashboard', 'dashboard.view', 'Overview', 'Dashboard'],
     'module'        => ['module', null, null, null],   // module home pages; each item inside checks its own permission
     'inbox'         => ['inbox', 'loan.approve|payment.reverse|expense.approve|till.reconcile|eod.approve|backup.authorize', 'Overview', 'My Approvals'],
@@ -81,7 +81,10 @@ $ROUTES = [
 
 $ROUTES = Sacco::arrange($ROUTES);   // a SACCO has its own modules and wording
 
-$page = preg_replace('/[^a-z_]/', '', (string)($_GET['p'] ?? 'dashboard')) ?: 'dashboard';
+// an organisation's own link (…/?org=CODE) opens its sign-in page
+if (!isset($_GET['p']) && !is_post() && is_string($_GET['org'] ?? null)) redirect(url('login', ['org' => $_GET['org']]));
+
+$page = preg_replace('/[^a-z_]/', '', (string)($_GET['p'] ?? 'home')) ?: 'home';
 $layout = 'app';
 $title = '';
 $content = '';
@@ -99,10 +102,31 @@ if ($page === 'manifest') {   // public: lets a phone install the system to its 
     while (ob_get_level() > 0) ob_end_clean();
     header('Content-Type: application/manifest+json; charset=utf-8'); header('Cache-Control: public, max-age=3600');
     $b = brand(); $icons = [];
-    if (logo_url()) { $icons[] = ['src' => logo_url(), 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any']; }
-    else { $icons[] = ['src' => asset('loanbridge-mark.png'), 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any']; }
-    echo json_encode(['name' => $b['name'] . ' - Loan Management', 'short_name' => mb_substr($b['name'], 0, 12), 'start_url' => url('home'), 'scope' => base_url() . '/', 'display' => 'standalone',
-        'background_color' => '#f4f6fa', 'theme_color' => $b['color'], 'icons' => $icons], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if (logo_url()) { $icons[] = ['src' => logo_url(), 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any maskable']; }
+    $icons[] = ['src' => asset('loanbridge-mark.png'), 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'];
+    // short_name: use full name if short, otherwise first two words (avoids mid-word truncation)
+    $words = preg_split('/\s+/', trim($b['name']));
+    $sn = mb_strlen($b['name']) <= 15 ? $b['name'] : implode(' ', array_slice($words, 0, 2));
+    if (mb_strlen($sn) > 20) $sn = mb_substr($sn, 0, 20);
+    echo json_encode(['name' => $b['name'] . ' - Loan Management', 'short_name' => $sn,
+        'description' => 'Loan management and SACCO operations for ' . $b['name'],
+        'start_url' => url('home'), 'scope' => base_url() . '/', 'display' => 'standalone',
+        'display_override' => ['standalone', 'minimal-ui'],
+        'background_color' => '#f4f6fa', 'theme_color' => $b['color'], 'icons' => $icons,
+        'categories' => ['finance', 'business'],
+        'shortcuts' => [
+            ['name' => 'Sign in', 'short_name' => 'Sign in', 'url' => url('home'),
+             'icons' => [['src' => asset('loanbridge-mark.png'), 'sizes' => '512x512']]],
+        ],
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    exit;
+}
+if ($page === 'sw') {   // service worker — served with root scope so it can intercept all pages
+    while (ob_get_level() > 0) ob_end_clean();
+    header('Content-Type: application/javascript; charset=utf-8');
+    header('Service-Worker-Allowed: /');
+    header('Cache-Control: no-cache, no-store, must-revalidate');
+    readfile(BASE_PATH . '/assets/sw.js');
     exit;
 }
 if ($page === 'health') { require BASE_PATH . '/app/pages/health.php'; exit; }
@@ -126,7 +150,7 @@ try {
             flash('ok', 'You have been signed out.');
             redirect(url('login'));
         } elseif (in_array($page, ['login', 'setup', 'reset', 'forgot', 'findorg', 'register'], true)) {
-            redirect(url('dashboard'));
+            redirect(url('home'));
         } elseif ($page === 'switch_branch') {
             post_action(function () {
                 set_branch_context((int)post('branch'));

@@ -56,8 +56,8 @@ switch ($doc) {
             . 'This offer is valid until <b>' . e(fmt_date($l['offer_expiry'])) . '</b> (' . setting_int('offer_validity_days') . ' working days).</p>';
         $gs = rows("SELECT g.surname || ' ' || g.first_name AS n, g.phone FROM loan_guarantors lg JOIN guarantors g ON g.id = lg.guarantor_id WHERE lg.loan_id = ? AND lg.status = 'Active'", [$id]);
         $ss = rows("SELECT type, description, est_value FROM securities WHERE loan_id = ?", [$id]);
-        echo '<h2>Guarantors and security</h2><p>Guarantors: ' . ($gs ? e(implode('; ', array_map(fn($g) => $g['n'] . ' (' . $g['phone'] . ')', $gs))) : 'none') . '</p><p>Security: '
-            . ($ss ? e(implode('; ', array_map(fn($s) => $s['type'] . ' — ' . $s['description'] . ' (' . ugx($s['est_value']) . ')', $ss))) : 'none') . '</p>';
+        echo '<h2>' . (Sacco::appraises() ? 'Guarantors and security' : 'Guarantors') . '</h2><p>Guarantors: ' . ($gs ? e(implode('; ', array_map(fn($g) => $g['n'] . ' (' . $g['phone'] . ')', $gs))) : 'none') . '</p>' . (!Sacco::appraises() ? '' : '<p>Security: '
+            . ($ss ? e(implode('; ', array_map(fn($s) => $s['type'] . ' — ' . $s['description'] . ' (' . ugx($s['est_value']) . ')', $ss))) : 'none') . '</p>');
         echo '<h2>Borrower\'s response</h2><p>☐ I <b>ACCEPT</b> this offer on the terms above &nbsp;&nbsp;&nbsp; ☐ I <b>REJECT</b> this offer</p>' . ($l['acceptance_status'] !== 'Pending' ? '<p>Recorded in the system: ' . e($l['acceptance_status']) . ' on ' . e(fmt_date($l['acceptance_date'])) . '</p>' : '')
             . sigs(['Borrower signature & date', 'Loan officer (' . $l['officer_name'] . ')', 'Approving manager']) . '</div>';
         doc_foot();
@@ -252,6 +252,7 @@ switch ($doc) {
         break;
     }
     case 'securities': {
+        must(Sacco::appraises(), 'A SACCO does not take collateral.');
         require_perm('loan.view');
         $ss = rows("SELECT s.*, l.loan_no, c.full_name FROM securities s JOIN loans l ON l.id = s.loan_id JOIN clients c ON c.id = s.client_id WHERE " . branch_scope('l.branch_id') . " ORDER BY s.security_no");
         doc_head('Security register');

@@ -51,7 +51,11 @@ final class Mfa
 
     public static function uri(string $secret, string $account, string $issuer): string
     {
-        return 'otpauth://totp/' . rawurlencode($issuer . ':' . $account) . '?secret=' . $secret . '&issuer=' . rawurlencode($issuer) . '&algorithm=SHA1&digits=6&period=30';
+        // a long organisation name is cut at a word: the app only needs enough to label the account, and a shorter link scans more easily.
+        // SHA1, 6 digits and 30 seconds are what authenticator apps assume, so they are not repeated here.
+        $issuer = trim(str_replace(':', ' ', $issuer));
+        if (preg_match('/^.{31,}$/su', $issuer) && preg_match('/^.{1,30}(?=\s|$)|^.{30}/su', $issuer, $m)) $issuer = trim($m[0]);
+        return 'otpauth://totp/' . rawurlencode($issuer . ':' . $account) . '?secret=' . $secret . '&issuer=' . rawurlencode($issuer);
     }
 
     /** @return array{0:list<string>,1:string} plain codes to show once, and the JSON of their hashes to store */

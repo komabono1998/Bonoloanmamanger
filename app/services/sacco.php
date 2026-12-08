@@ -28,6 +28,7 @@ final class Sacco
         if (!self::enabled()) { unset($routes['savings']); return $routes; }
         $routes['clients'][2] = 'Members';
         $routes['savings'][2] = 'Savings';
+        unset($routes['assessment'], $routes['securities']);
         $out = [];
         foreach ($routes as $k => $r) {
             if ($k === 'savings') continue;
@@ -37,6 +38,12 @@ final class Sacco
         }
         return $out;
     }
+
+    /**
+     * Credit assessment and the collateral register are business-lender steps. A SACCO lends against the member's savings, shares and
+     * guarantors, so it has neither screen and its applications go straight from submission to approval.
+     */
+    public static function appraises(): bool { return !self::enabled(); }
 
     /** The name a module group is shown under. */
     public static function groupLabel(string $group): string

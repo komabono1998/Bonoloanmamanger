@@ -106,6 +106,7 @@ function hex_to_hsl(string $hex): array
 function brand_theme_css(): string
 {
     $hex = preg_match('/^#[0-9A-Fa-f]{6}$/', setting('brand_color')) ? setting('brand_color') : '#e8631a';
+    if (Sacco::enabled() && strtolower($hex) === '#e8631a') $hex = '#0f766e';   // a SACCO that has not chosen its own colour is teal, so the two kinds look apart
     [$h, $s] = hex_to_hsl($hex);
     $s = max(.35, $s);
     $c = fn(float $hh, float $ss, float $ll) => sprintf('hsl(%d,%d%%,%d%%)', round(fmod($hh + 360, 360)), round($ss * 100), round($ll * 100));

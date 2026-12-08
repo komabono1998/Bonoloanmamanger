@@ -29,7 +29,7 @@ if ($a === 'create') post_action(function () use ($within) {
     } finally { $GLOBALS['__user'] = $keepUser; $_SESSION = $keepSess; reset_user_caches(); }
     audit('Organisation created', 'Administration', 'organisation', (string)Tenancy::find($slug)['org_code'], null, clean(post('name')) . ' (' . $slug . ')');
     $email = clean(post('email'));
-    if ($email !== '' && mail_configured()) { try { send_mail($email, 'Your organisation code', mail_template('Your organisation is ready', '<p>Your sign-in code is <b>' . e((string)Tenancy::find($slug)['org_code']) . '</b>. Sign in with the username your administrator gave you and choose your own password.</p>', 'Sign in', app_url('login', ['org' => (string)Tenancy::find($slug)['org_code']]))); } catch (Throwable $e) { error_log($e->getMessage()); } }
+    if ($email !== '' && mail_configured()) { try { send_mail($email, 'Your organisation code', mail_template('Your organisation is ready', '<p>Your sign-in code is <b>' . e((string)Tenancy::find($slug)['org_code']) . '</b>. Sign in with the username your administrator gave you and choose your own password.</p>', 'Sign in', signin_link((string)Tenancy::find($slug)['org_code']))); } catch (Throwable $e) { error_log($e->getMessage()); } }
     return [null, url('organisations', ['created' => $slug])];
 });
 
@@ -51,7 +51,7 @@ if ($a === 'mailcode') post_action(function () {
     $name = $t ? $t['name'] : ($isMain ? business_name() : '');
     must($name !== '', 'Choose an organisation.');
     $shown = $t ? $t['org_code'] : Tenancy::primaryCode();
-    $ok = send_mail($email, 'Your organisation code', mail_template('Your organisation code', '<p><b>' . e($name) . '</b></p><p>Sign-in code: <b>' . e($shown) . '</b></p>', 'Sign in', app_url('login', ['org' => $shown])));
+    $ok = send_mail($email, 'Your organisation code', mail_template('Your organisation code', '<p><b>' . e($name) . '</b></p><p>Sign-in code: <b>' . e($shown) . '</b></p>', 'Sign in', signin_link($shown)));
     audit('Organisation code e-mailed', 'Administration', 'organisation', $shown, null, $email);
     return [$ok || !mail_configured() ? 'The code was sent' . (mail_configured() ? '.' : ' (email is not set up yet, so it was written to the mail log).') : 'The mail server did not accept the message.', url('organisations')];
 });
@@ -63,7 +63,8 @@ if ($c = get('created')) {
     $t = Tenancy::find(strtolower($c));
     if ($t) {
         echo '<div class="card"><div class="notice info" style="text-align:center">Organisation <b>' . e($t['name']) . '</b> is ready. Its administrator must choose a new password at first sign-in.</div>';
-        echo '<div class="org-code-card"><small>Organisation code</small><div class="org-code">' . e($t['org_code']) . '</div><button type="button" class="btn" data-copy="' . e($t['org_code']) . '">' . icon('clipboard', 15) . ' Copy code</button> <button type="button" class="btn" data-copy="' . e(app_url('login', ['org' => $t['org_code']])) . '">' . icon('layers', 15) . ' Copy sign-in link</button></div></div>';
+        echo '<div class="org-code-card"><small>Organisation code</small><div class="org-code">' . e($t['org_code']) . '</div><button type="button" class="btn" data-copy="' . e($t['org_code']) . '">' . icon('clipboard', 15) . ' Copy code</button></div>'
+            . '<h3>Sign-in link</h3>' . signin_link_box(signin_link($t['org_code']), $t['name']) . '</div>';
     }
 }
 
@@ -80,7 +81,7 @@ echo '<div class="card"><h2>Organisations and their sign-in codes</h2>';
 data_table(['name' => 'Organisation', 'code' => ['Organisation code', fn($r) => '<b>' . e($r['code']) . '</b> <button type="button" class="chip-copy" style="color:var(--brand-2)" data-copy="' . e($r['code']) . '" aria-label="Copy code">' . icon('clipboard', 13) . '</button>'],
     'match' => ['Database record', fn($r) => $r['match'] === null ? '<span class="muted">unreadable</span>' : ($r['match'] ? '<span class="ico-ok">&#10003;</span> matches' : '<span class="ico-bad">&#10007;</span> does not match')],
     'admin' => 'Administrator', 'users' => ['Active users', 'num'], 'created_at' => ['Created', 'dt'], 'status' => ['Status', 'badge'],
-    'link' => ['Sign-in link', fn($r) => '<button type="button" class="btn sm" data-copy="' . e(app_url('login', ['org' => $r['code']])) . '">Copy link</button>'],
+    'link' => ['Sign-in link', fn($r) => '<button type="button" class="btn sm" data-copy="' . e(signin_link($r['code'])) . '">Copy link</button>'],
     'act' => ['', fn($r) => $r['id'] && in_array($r['status'], ['active', 'inactive'], true) ? '<form method="post" action="' . e(url('organisations', ['a' => 'status', 'id' => $r['id']])) . '" data-confirm="' . e(($r['status'] === 'active' ? 'Switch off ' : 'Switch on ') . $r['name'] . '?') . '" style="display:inline">' . csrf_field() . '<button class="btn sm ' . ($r['status'] === 'active' ? 'danger' : '') . '">' . ($r['status'] === 'active' ? 'Switch off' : 'Switch on') . '</button></form>' : '']],
     $rows, ['class' => 'nofilter']);
 echo '</div>';

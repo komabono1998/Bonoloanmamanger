@@ -27,6 +27,7 @@ if ($a === 'create') post_action(function () use ($roles) {
     $email = clean(post('email'));
     must($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) !== false, 'Enter a valid email address.');
     $invite = $pw === '' && $email !== '';
+    must(!$invite || mail_configured() || !is_production(), 'Outgoing email is not set up, so no invitation can reach this person. Give a temporary password instead.');
     must($invite || $pw !== '', 'Give a temporary password, or enter an email address so the user can choose their own through an invitation link.');
     if ($invite) $pw = bin2hex(random_bytes(12)) . 'Aa1!';   // never shown or used: the person sets their own through the link
     else password_policy_check($pw, ['username' => $un, 'email' => $email]);
@@ -46,7 +47,7 @@ if ($a === 'create') post_action(function () use ($roles) {
         try { [$sent, $link] = PasswordReset::send($nid, 'invite', uid()); $note = $sent ? ' An invitation email was sent.' : ' Email is not configured, so no email was sent' . (!is_production() ? ' (the link is in storage/logs/mail.log).' : '.'); }
         catch (AppError $e) { $note = ' The invitation email could not be sent: ' . $e->getMessage(); }
     }
-    return ['User created.' . $note, url('users', ['a' => 'edit', 'id' => $nid])];
+    return ['User created.' . $note, url('users', ['a' => 'edit', 'id' => $nid, 'created' => 1])];
 });
 if ($a === 'update') post_action(function () use ($id, $roles) {
     require_perm('user.manage');
@@ -203,6 +204,10 @@ if ($tab === 'users' && $a === 'new') {
     must((bool)$u, 'User not found.');
     $mine = array_map('intval', array_column(rows('SELECT branch_id FROM user_branches WHERE user_id = ?', [$id]), 'branch_id'));
     $prim = (int)val('SELECT branch_id FROM user_branches WHERE user_id = ? AND is_primary = 1', [$id]);
+    if (get('created')) {
+        echo '<div class="card"><h2>Send ' . e($u['full_name']) . ' their sign-in link</h2><p class="muted">They open the link and sign in with the username <b>' . e($u['username']) . '</b>. If you typed a temporary password, give it to them separately.</p>'
+            . signin_link_box(signin_link(), business_name(), $u['username']) . '</div>';
+    }
     echo '<div class="grid g2"><div class="card"><h2>' . e($u['full_name']) . ' <span class="muted">@' . e($u['username']) . '</span></h2>';
     form_open(url('users', ['a' => 'update', 'id' => $id]), ['upload' => true, 'attrs' => 'style="grid-template-columns:1fr 1fr"']);
     photo_field('photo', 'Profile photo', ['current' => user_photo_map()[$id] ?? null]);
@@ -264,7 +269,7 @@ if ($tab === 'users' && $a === 'new') {
         form_open(url('users', ['a' => 'reports', 'id' => $id]));
         echo '<div class="full" style="grid-column:1/-1">';
         foreach (ReportCatalog::byCategory() as $cat => $items) {
-            echo '<h3>' . e($cat . '. ' . ReportCatalog::CATEGORIES[$cat][0]) . '</h3><div class="perm-grid">';
+            echo '<h3>' . e($cat . '. ' . ReportCatalog::categories()[$cat][0]) . '</h3><div class="perm-grid">';
             foreach ($items as $r) {
                 if (!$r['available']) continue;
                 $byRole = ReportCatalog::roleAllows($u['role'], $r['id'], $rr);
@@ -282,6 +287,7 @@ if ($tab === 'users' && $a === 'new') {
     $us = rows('SELECT * FROM users ORDER BY status, full_name');
     $ub = [];
     foreach (rows('SELECT ub.user_id, b.name FROM user_branches ub JOIN branches b ON b.id = ub.branch_id ORDER BY b.name') as $r) $ub[$r['user_id']][] = $r['name'];
+    echo '<div class="card"><h2>Your sign-in link</h2><p class="muted">Share it with your people. Once you have created their profile, they open it and sign in.</p>' . signin_link_box(signin_link(), business_name()) . '</div>';
     foreach ($us as &$r) $r['branches'] = $r['role'] === 'System Administrator' || val("SELECT COUNT(*) FROM role_permissions WHERE role = ? AND permission = 'branch.all'", [$r['role']]) ? 'All offices' : implode(', ', $ub[$r['id']] ?? []);
     unset($r);
     data_table(['photo' => ['', fn($r) => pfp(user_photo_map()[(int)$r['id']] ?? null, $r['full_name'], 34)], 'staff_no' => 'Staff ID', 'full_name' => 'Name', 'username' => 'Username', 'role' => 'Role', 'branches' => 'Branches', 'phone' => 'Phone', 'mfa_enabled' => ['MFA', fn($r) => $r['mfa_enabled'] ? badge('Active') : (mfa_required_for($r) ? badge('Pending') : '<span class="muted">off</span>')],

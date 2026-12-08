@@ -51,8 +51,8 @@ if ($form) {
     field('penalty_cap_pct', 'Penalty cap (% of the loan, 0 = none)', ['value' => $p && $p['penalty_cap_bp'] ? bp_to_pct((int)$p['penalty_cap_bp']) : '0']);
     echo '<h3 class="full">Guarantors and security</h3>';
     field('min_guarantors', 'Guarantors required', ['type' => 'number', 'value' => $p && $p['min_guarantors'] !== null ? $p['min_guarantors'] : '', 'attrs' => 'min="0" max="10" placeholder="general policy"', 'help' => 'Blank follows the general policy; 0 means none are needed.']);
-    field('collateral_rule', 'Security (collateral)', ['type' => 'select', 'options' => Products::COLLATERAL, 'value' => $v('collateral_rule', 'policy'), 'span' => 2]);
-    field('min_collateral_cover_pct', 'Security must be worth at least (% of the loan)', ['type' => 'number', 'value' => $v('min_collateral_cover_pct', 0), 'attrs' => 'min="0" max="500"', 'help' => '0 = no minimum value. Checked against the security accepted for the loan.']);
+    if (Sacco::appraises()) field('collateral_rule', 'Security (collateral)', ['type' => 'select', 'options' => Products::COLLATERAL, 'value' => $v('collateral_rule', 'policy'), 'span' => 2]);
+    if (Sacco::appraises()) field('min_collateral_cover_pct', 'Security must be worth at least (% of the loan)', ['type' => 'number', 'value' => $v('min_collateral_cover_pct', 0), 'attrs' => 'min="0" max="500"', 'help' => '0 = no minimum value. Checked against the security accepted for the loan.']);
     echo '<h3 class="full">Who is eligible</h3>';
     field('min_age', 'Minimum age (0 = none)', ['type' => 'number', 'value' => $v('min_age', 0), 'attrs' => 'min="0" max="100"']);
     field('max_age', 'Maximum age (0 = none)', ['type' => 'number', 'value' => $v('max_age', 0), 'attrs' => 'min="0" max="120"']);
@@ -77,7 +77,7 @@ data_table(['name' => 'Product', 'interest_method' => ['Method', fn($r) => e(Pro
     'frequency' => ['Frequency', fn($r) => e(Products::FREQ[$r['frequency']] ?? $r['frequency'])], 'loans' => ['Loans', 'num'], 'active' => ['Status', fn($r) => badge($r['active'] ? 'Active' : 'Inactive')]],
     $rows, ['class' => 'nofilter', 'empty' => 'No products yet. Applications use the general lending policy in Settings until you add one.', 'link' => fn($r) => url('products', ['id' => $r['id']])]);
 echo '<form method="post" action="' . e(url('products', ['a' => 'seed'])) . '" style="margin-top:.8rem">' . csrf_field()
-    . '<button class="btn" type="submit">Add the standard products</button> <small class="muted">Business, Salary, Emergency, Group, Agricultural, School Fees and Asset Financing, created switched off with suggested terms for you to review.</small></form>';
+    . '<button class="btn" type="submit">Add the standard products</button> <small class="muted">' . (Sacco::appraises() ? 'Business, Salary, Emergency, Group, Agricultural, School Fees and Asset Financing' : 'Salary, Emergency, Group, Agricultural and School Fees') . ', created switched off with suggested terms for you to review.</small></form>';
 echo '</div>';
 
 // the four interest methods side by side

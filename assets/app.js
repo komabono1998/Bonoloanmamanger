@@ -416,6 +416,16 @@
   window.addEventListener('afterprint', function () { tbls().forEach(function (t) { if (t._refresh) t._refresh(); }); });
 })();
 
+/* ---- PWA install prompt: shown when the browser fires beforeinstallprompt */
+document.addEventListener('click', function (e) {
+  if (!e.target.closest('[data-install-app]') || !window._swInstall) return;
+  window._swInstall.prompt();
+  window._swInstall.userChoice.then(function () {
+    window._swInstall = null;
+    document.querySelectorAll('[data-install-app]').forEach(function (b) { b.hidden = true; });
+  });
+});
+
 /* Press / anywhere (outside a field) to jump to the search box. */
 document.addEventListener('keydown', function (e) {
   if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;

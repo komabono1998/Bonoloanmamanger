@@ -426,7 +426,7 @@ final class ReportRun
     {
         $t = self::table($run['rep']);
         $rows = []; foreach ($t['rows'] as $r) $rows[] = array_combine($t['keys'], $r);
-        return json_encode(['report' => ['id' => $def['id'], 'title' => $def['title'], 'category' => ReportCatalog::CATEGORIES[$def['cat']][0], 'organisation' => ['name' => business_name(), 'details' => org_lines()], 'scope' => self::scopeText($p),
+        return json_encode(['report' => ['id' => $def['id'], 'title' => $def['title'], 'category' => ReportCatalog::categories()[$def['cat']][0], 'organisation' => ['name' => business_name(), 'details' => org_lines()], 'scope' => self::scopeText($p),
             'filters' => self::filterText($def, $p), 'rows_shown' => $run['shown'], 'rows_total' => $run['total'], 'generated_at' => now(), 'generated_by' => user()['full_name'], 'basis' => $run['rep']['note'] ?: $def['note']],
             'columns' => array_combine($t['keys'], $t['head']), 'rows' => $rows, 'totals' => $t['totals'] ? array_combine($t['keys'], $t['totals']) : null], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
     }

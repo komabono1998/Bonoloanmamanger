@@ -218,7 +218,7 @@ final class Dashboard
             $mine = fn(string $in) => (int)val("SELECT COUNT(*) FROM loans l WHERE l.officer_id = ? AND l.status IN ($in)", [uid()]);
             $dueMine = (int)val("SELECT COUNT(*) FROM loans l WHERE l.officer_id = ? AND l.status IN ('Active','Overdue') AND l.due_date = ?", [uid(), $asOf]);
             $assess = (int)val("SELECT COUNT(*) FROM loans l WHERE l.officer_id = ? AND l.status = 'Submitted' AND NOT EXISTS (SELECT 1 FROM credit_assessments a WHERE a.loan_id = l.id)", [uid()]);
-            $blocks[] = ['title' => 'My assigned work', 'kpis' => [['Drafts / returned', num($mine("'Draft','Returned for Correction'")), 'not yet submitted', 'info'], ['Pending assessments', num($assess), 'submitted, not yet assessed', $assess ? 'warn' : ''], ['Awaiting decision', num($mine("'Under Review'")), 'with the approver'],
+            $blocks[] = ['title' => 'My assigned work', 'kpis' => [['Drafts / returned', num($mine("'Draft','Returned for Correction'")), 'not yet submitted', 'info'], ...(Sacco::appraises() ? [['Pending assessments', num($assess), 'submitted, not yet assessed', $assess ? 'warn' : '']] : []), ['Awaiting decision', num($mine(Sacco::appraises() ? "'Under Review'" : "'Submitted','Under Review'")), 'with the approver'],
                 ['Loans due today', num($dueMine), 'follow up with clients', $dueMine ? 'warn' : ''], ['Overdue follow-ups', num($mine("'Overdue'")), 'see Arrears', $mine("'Overdue'") ? 'bad' : '']], 'link' => [url('arrears'), 'Arrears & follow-up']];
         }
         return $blocks;
