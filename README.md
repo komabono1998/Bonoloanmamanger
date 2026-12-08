@@ -1,4 +1,4 @@
-# Bono Loan Manager — cloud edition (v3)
+# Loan Bridge — cloud edition (v3)
 
 A secure, **cloud-based, multi-branch** loan management system for a microfinance institution, built from the
 *System Requirements Specification v2.0* (loan features) and the *Cloud-Based Loan Management System — Architecture, User Roles and Access Control Specification v3.0*.

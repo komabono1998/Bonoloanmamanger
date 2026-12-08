@@ -10,7 +10,7 @@ if (is_installed() && user()) {
         $notifN = Notify::unread();
     } catch (Throwable $e) {}
 }
-$pageTitle = ($title ? $title . ' · ' : '') . (is_installed() && (user() || tenant() || !(Tenancy::enabled() || Tenancy::all()) || $page !== 'login') ? business_name() : 'Bono');
+$pageTitle = ($title ? $title . ' · ' : '') . (is_installed() && (user() || tenant() || !(Tenancy::enabled() || Tenancy::all()) || $page !== 'login') ? business_name() : 'Loan Bridge');
 $curBranch = (is_installed() && user()) ? branch_id() : 0;
 $business = can_any('client.view|loan.view|payment.view|eod.view|till.use');
 $locked = is_installed() && user() && password_change_locked();   // only when the grace period is over, the password expired or the policy is "lock"
@@ -36,7 +36,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
   <main class="bare-main">
     <?php foreach ($flashes as [$t, $m]): ?><div class="flash <?= e($t) ?>"><?= e($m) ?></div><?php endforeach; ?>
     <?= $content ?>
-    <p class="bare-foot">Bono Loan Management System</p>
+    <p class="bare-foot">Loan Bridge · Loan Management System</p>
   </main>
 <?php else: ?>
   <?php
@@ -50,7 +50,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
   <div class="shell">
     <aside class="side" id="side">
       <a class="brand" href="<?= e(url('dashboard')) ?>">
-        <?php if (logo_url()): ?><img src="<?= e(logo_url()) ?>" alt="" class="logo"><?php else: ?><img src="<?= e(asset('bono-mark.png')) ?>" alt="" class="logo sys-mark"><?php endif; ?>
+        <?php if (logo_url()): ?><img src="<?= e(logo_url()) ?>" alt="" class="logo"><?php else: ?><img src="<?= e(asset('loanbridge-mark.png')) ?>" alt="" class="logo sys-mark"><?php endif; ?>
         <div><b><?= e(business_name()) ?></b><small><?= e(setting('business_tagline') ?: 'Loan Management System') ?></small></div>
     </a>
       <div class="org-chip" title="Staff type this code on the sign-in page"><span>Organisation code</span><b><?= e(org_code()) ?></b><button type="button" class="chip-copy" data-copy="<?= e(org_code()) ?>" aria-label="Copy organisation code"><?= icon('clipboard', 13) ?></button></div>
@@ -145,7 +145,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
         <?php foreach ($flashes as [$t, $m]): ?><div class="flash <?= e($t) ?>"><?= e($m) ?></div><?php endforeach; ?>
         <?= $content ?>
       </main>
-      <footer class="foot"><img src="<?= e(asset('bono-mark.png')) ?>" alt="" class="foot-mark"> <?= e(business_name()) ?> · Bono Loan Management System · all amounts in <?= e(setting('currency')) ?> · signed in over <?= request_is_https() ? 'HTTPS' : 'HTTP (local)' ?></footer>
+      <footer class="foot"><img src="<?= e(asset('loanbridge-mark.png')) ?>" alt="" class="foot-mark"> <?= e(business_name()) ?> · <?= business_name() === 'Loan Bridge' ? 'Loan Management System' : 'Loan Bridge' ?> · all amounts in <?= e(setting('currency')) ?> · signed in over <?= request_is_https() ? 'HTTPS' : 'HTTP (local)' ?></footer>
     </div>
   </div>
   <?php if (!$locked):

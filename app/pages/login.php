@@ -90,5 +90,5 @@ $neutral = $multi && !organisation_remembered() && trim((string)get('org')) === 
     <?php form_close() ?>
     <?php if ($fresh || Tenancy::enabled()): ?><div class="org-cta"><span>New here?</span><a class="btn<?= $fresh ? ' primary' : '' ?>" href="<?= e($fresh ? url('setup') : url('register')) ?>"><?= icon('building', 16) ?> Set up a new organisation</a></div><?php endif; ?>
   <?php endif; ?>
-  <div class="login-foot"><span><?= icon('lock', 13) ?> <?= request_is_https() ? 'Secure connection' : 'Local connection' ?></span><span class="by">Powered by <img src="<?= e(asset('bono-mark.png')) ?>" alt=""> <b>Bono</b></span></div>
+  <div class="login-foot"><span><?= icon('lock', 13) ?> <?= request_is_https() ? 'Secure connection' : 'Local connection' ?></span><span class="by">Powered by <img src="<?= e(asset('loanbridge-mark.png')) ?>" alt=""> <b>Loan Bridge</b></span></div>
 </div>

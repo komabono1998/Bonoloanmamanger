@@ -76,7 +76,7 @@ function install_system(string $businessName, string $fullName, string $username
         if ($businessName !== '') set_setting('business_name', $businessName, null, false);
         $code = '';   // always made from the organisation name
         must($code === '' || (strlen($code) >= 2 && strlen($code) <= 6), 'Institution code must be 2-6 letters or numbers.');
-        set_setting('institution_code', $code ?: institution_code_from($businessName ?: 'Bono'), null, false);
+        set_setting('institution_code', $code ?: institution_code_from($businessName ?: 'Loan Bridge'), null, false);
         foreach (['business_address', 'business_city', 'business_phone', 'business_email', 'registration_no', 'tax_id'] as $k) if (!empty($profile[$k])) set_setting($k, trim((string)$profile[$k]), null, false);
         foreach (['interest_rate_pct', 'processing_fee_pct'] as $k) if (isset($profile[$k]) && $profile[$k] !== '') {
             must(is_numeric($profile[$k]) && (float)$profile[$k] >= 0 && (float)$profile[$k] <= 1000, 'Rates must be percentages.');

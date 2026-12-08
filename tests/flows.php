@@ -581,7 +581,7 @@ $nw = new Web($base); $nw->get($nw->url('register'));
 $nw->submitByField('agree', ['name' => $orgName, 'full_name' => 'Grace Owner', 'username' => 'graceowner', 'email' => 'grace@greenvalley.test', 'password' => 'Kx9#mTq2vLw!', 'password2' => 'Kx9#mTq2vLw!', 'agree' => '1', 'branch_name' => 'Head Office', 'branch_code' => 'HQ']);
 step('an organisation can be created from the sign-in page', str_contains($nw->body, 'org-code'), info($nw));
 $nw->get($nw->url('login'));
-step('the creating device shows the organisation name under the Bono logo', $h1($nw) === $orgName, $h1($nw));
+step('the creating device shows the organisation name under the Loan Bridge logo', $h1($nw) === $orgName, $h1($nw));
 step('and asks for no organisation code', preg_match('~<div id="org-field" hidden>~', $nw->body) === 1 && preg_match('~id="lf-org"[^>]*disabled~', $nw->body) === 1);
 $nw->submitByField('password', ['username' => 'graceowner', 'password' => 'Kx9#mTq2vLw!']);
 preg_match('~<title>([^<]*)~', $nw->body, $tt);

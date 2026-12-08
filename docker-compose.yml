@@ -1,4 +1,4 @@
-# Bono Loan Manager - cloud stack: TLS proxy (Caddy) -> app (Apache+PHP) -> PostgreSQL
+# Loan Bridge - cloud stack: TLS proxy (Caddy) -> app (Apache+PHP) -> PostgreSQL
 # 1) cp .env.example .env   2) edit the secrets   3) docker compose up -d --build
 # For a managed database (RDS, Azure, DigitalOcean, Neon...) delete the `db` service and point DB_* at the managed host.
 services:

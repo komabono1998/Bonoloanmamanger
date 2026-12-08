@@ -1,6 +1,6 @@
 <?php
 /**
- * Report catalogue (Bono reporting specification): 12 categories, 104 reports with stable IDs, plus who may open which report.
+ * Report catalogue (reporting specification): 12 categories, 104 reports with stable IDs, plus who may open which report.
  * Access = module permission (report.view) AND the report is granted to the user's role (Report access screen) or to the user,
  * and not blocked for the user. Data scope (branches, portfolio) is applied by the engines, independent of access.
  */

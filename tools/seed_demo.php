@@ -31,7 +31,7 @@ function as_(string $user, ?int $branch = null): void
 function safe(int $b): int { return (int)val("SELECT id FROM cash_accounts WHERE branch_id = ? AND name = 'Main Safe'", [$b]); }
 
 if (!is_installed()) {
-    install_system('Bono Loan Manager', 'System Administrator', 'admin', DEMO_PASSWORD, 'Kampala Main', 'KLA');
+    install_system('Loan Bridge', 'System Administrator', 'admin', DEMO_PASSWORD, 'Kampala Main', 'KLA');
     echo "Installed. System Administrator: admin\n";
 }
 set_setting('backdate_days_allowed', '400', null, false);   // the demo history is dated in the past; a real installation keeps the default of 0

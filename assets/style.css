@@ -690,35 +690,32 @@ a.ov-tile:hover { text-decoration: none; transform: translateY(-1px); box-shadow
 @media print { .bottom-nav { display: none !important; } body.app { padding-bottom: 0 !important; } }
 [hidden] { display: none !important; }
 
-/* ---------------------------------------------------------------- the animated Bono logo (landing and sign-in pages) */
-:root { --logo-navy: #0a2641; --logo-slate: #5a6a82; --logo-track: #d2d7dc; --logo-blue: #1d5fcf; --logo-orange: #ff7b1a; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --logo-navy: #e6edf3; --logo-slate: #93a4b3; --logo-track: #2f3e4b; --logo-blue: #3a7bea; } }
-:root[data-theme="dark"] { --logo-navy: #e6edf3; --logo-slate: #93a4b3; --logo-track: #2f3e4b; --logo-blue: #3a7bea; }
-.logo-anim { display: block; width: 330px; max-width: 86%; height: auto; margin: .2rem auto 1.2rem; overflow: visible; }
+/* ---------------------------------------------------------------- the animated Loan Bridge logo (landing and sign-in pages) */
+:root { --logo-navy: #0a2641; --logo-slate: #5a6a82; --logo-track: #d2d7dc; --logo-tile: #0a2641; --logo-blue: #3a7bea; --logo-orange: #ff7b1a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --logo-navy: #e6edf3; --logo-slate: #93a4b3; --logo-track: #2f3e4b; --logo-tile: #17375c; } }
+:root[data-theme="dark"] { --logo-navy: #e6edf3; --logo-slate: #93a4b3; --logo-track: #2f3e4b; --logo-tile: #17375c; }
+.logo-anim { display: block; width: 330px; max-width: 90%; height: auto; margin: .2rem auto 1.2rem; overflow: visible; }
 .logo-anim * { transform-box: fill-box; }
-.la-bar { fill: var(--logo-navy); } .la-blue path { fill: var(--logo-blue); } .la-dot { fill: var(--card, #fff); }
-.la-orange path { fill: var(--logo-orange); } .la-b { fill: var(--card, #fff); }
-.la-word { fill: var(--logo-navy); } .la-tag { fill: var(--logo-slate); } .la-ul-g { fill: var(--logo-track); } .la-ul-o { fill: var(--logo-orange); }
+.la-tile { fill: var(--logo-tile); } .la-pier, .la-b { fill: #fff; } .la-deck { fill: var(--logo-orange); }
+.la-arch { fill: none; stroke: var(--logo-blue); stroke-width: 30; stroke-linecap: round; stroke-dasharray: 1; }
+.la-word { fill: var(--logo-navy); font: 800 176px 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif; }
+.la-tag { fill: var(--logo-slate); font: 600 50px 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif; }
+.la-ul-g { fill: var(--logo-track); } .la-ul-o { fill: var(--logo-orange); }
 @media (prefers-reduced-motion: no-preference) {
-  .la-bar { transform-origin: 50% 0; animation: la-drop .55s cubic-bezier(.2,.8,.2,1) both; }
-  .la-blue path { transform-origin: 0 50%; animation: la-slide .6s cubic-bezier(.2,.8,.2,1) .18s both; }
-  .la-orange path { transform-origin: 0 50%; animation: la-slide .6s cubic-bezier(.2,.8,.2,1) .34s both; }
-  .la-dot { transform-origin: 50% 50%; animation: la-pop .5s cubic-bezier(.3,1.6,.5,1) .78s both; }
-  .la-b { transform-origin: 50% 100%; animation: la-rise .45s cubic-bezier(.2,.9,.3,1.2) both; }
-  .la-b1 { animation-delay: .95s; } .la-b2 { animation-delay: 1.08s; } .la-b3 { animation-delay: 1.21s; }
+  .la-tile { transform-origin: 50% 0; animation: la-drop .55s cubic-bezier(.2,.8,.2,1) both; }
+  .la-pier { transform-origin: 50% 100%; animation: la-rise .4s cubic-bezier(.2,.9,.3,1.2) .35s both; }
+  .la-arch { animation: la-draw .8s cubic-bezier(.65,0,.25,1) .55s both; }
+  .la-b { transform-origin: 50% 0; animation: la-rise .4s cubic-bezier(.2,.9,.3,1.2) both; }
+  .la-b1 { animation-delay: 1.05s; } .la-b2 { animation-delay: 1.15s; } .la-b3 { animation-delay: 1.25s; }
+  .la-deck { transform-origin: 0 50%; animation: la-grow .6s cubic-bezier(.2,.8,.2,1) 1.2s both; }
   .la-reveal { transform-origin: 0 50%; animation: la-wipe .9s cubic-bezier(.65,0,.25,1) .85s both; }
   .la-tag { animation: la-fade .7s ease 1.6s both; }
   .la-ul-g { transform-origin: 0 50%; animation: la-grow .8s cubic-bezier(.4,0,.2,1) 1.75s both; }
   .la-ul-o { transform-origin: 0 50%; animation: la-grow .5s cubic-bezier(.4,0,.2,1) 1.6s both; }
-  /* once settled, the three bars take a slow bow every few seconds: growth */
-  .la-b { animation-name: la-rise, la-bow; animation-duration: .45s, 5.5s; animation-delay: var(--d, 0s), calc(var(--d, 0s) + 4s); animation-iteration-count: 1, infinite; animation-timing-function: cubic-bezier(.2,.9,.3,1.2), ease-in-out; animation-fill-mode: both, none; }
-  .la-b1 { --d: .95s; } .la-b2 { --d: 1.08s; } .la-b3 { --d: 1.21s; }
 }
 @keyframes la-drop { from { transform: translateY(-34%); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes la-slide { from { transform: scaleX(0); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes la-pop { from { transform: scale(0); } to { transform: scale(1); } }
+@keyframes la-draw { from { stroke-dashoffset: 1; opacity: 0; } 10% { opacity: 1; } to { stroke-dashoffset: 0; opacity: 1; } }
 @keyframes la-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-@keyframes la-bow { 0%, 70%, 100% { transform: scaleY(1); } 80% { transform: scaleY(1.12); } 90% { transform: scaleY(.96); } }
 @keyframes la-wipe { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes la-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes la-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }

@@ -522,7 +522,7 @@ $before = (int)val('SELECT COUNT(*) FROM payments');
 q("UPDATE settings SET value = 'CHANGED' WHERE key = 'business_name'");
 $GLOBALS['__settings_dirty'] = true;
 Backup::restore($bk['file']);
-eq(setting('business_name'), 'Bono Loan Manager', 'restore brings back the backed-up state');
+eq(setting('business_name'), 'Loan Bridge', 'restore brings back the backed-up state');
 eq((int)val('SELECT COUNT(*) FROM payments'), $before, 'payments intact after restore');
 ok((int)val("SELECT COUNT(*) FROM backup_history WHERE type = 'Pre-restore'") === 1, 'safety backup taken before restore');
 eq(Backup::integrityReport(), [], 'integrity clean after restore');

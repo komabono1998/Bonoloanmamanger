@@ -1,4 +1,4 @@
-# Bono Loan Manager - web server rules (Apache)
+# Loan Bridge - web server rules (Apache)
 Options -Indexes
 DirectoryIndex index.php
 

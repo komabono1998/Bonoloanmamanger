@@ -1,6 +1,6 @@
 # Cloud deployment guide
 
-Bono Loan Manager v3 is a cloud web application: browsers → **HTTPS** → app servers (PHP/Apache) → **managed PostgreSQL**, with private file storage and
+Loan Bridge v3 is a cloud web application: browsers → **HTTPS** → app servers (PHP/Apache) → **managed PostgreSQL**, with private file storage and
 separate backups. This guide covers three ways to host it, the security settings that must be on in production, backups / disaster recovery and monitoring.
 
 ```

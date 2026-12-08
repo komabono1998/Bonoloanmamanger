@@ -1,6 +1,6 @@
 # Installing a test copy on InfinityFree (free shared hosting)
 
-This puts a working copy of Bono Loan Manager online for **testing**. It uses a single SQLite file, so nothing besides PHP is needed.
+This puts a working copy of Loan Bridge online for **testing**. It uses a single SQLite file, so nothing besides PHP is needed.
 Use it with test data only: a free host gives no service guarantee and your data sits on shared storage.
 
 ## 1. Create the hosting account

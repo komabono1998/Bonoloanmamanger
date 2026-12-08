@@ -1,4 +1,4 @@
-# Running Bono Loan Manager on your office network (LAN)
+# Running Loan Bridge on your office network (LAN)
 
 One computer in the office is the **server**. Everyone else (computers, tablets, phones on the office Wi-Fi) opens the system in a browser. Nothing is sent over the internet.
 

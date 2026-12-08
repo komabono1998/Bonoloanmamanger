@@ -61,7 +61,7 @@ final class Backup
         return $a;
     }
 
-    /** Open a backup read-only and confirm it is a complete, consistent Bono database. */
+    /** Open a backup read-only and confirm it is a complete, consistent Loan Bridge database. */
     public static function verify(string $file): array
     {
         if (!is_file($file) || filesize($file) < 1024) return [false, 'Backup file is missing or incomplete.'];
@@ -91,7 +91,7 @@ final class Backup
     /** Create a consistent copy, then verify it. Never claims success unless verification passed. */
     public static function create(string $type = 'Manual', ?string $businessDate = null): array
     {
-        $name = 'bono_' . strtolower(preg_replace('/\W+/', '', $type)) . '_' . date('Ymd_His') . ($businessDate ? '_bd' . str_replace('-', '', $businessDate) : '') . '.' . self::ext();
+        $name = 'loanbridge_' . strtolower(preg_replace('/\W+/', '', $type)) . '_' . date('Ymd_His') . ($businessDate ? '_bd' . str_replace('-', '', $businessDate) : '') . '.' . self::ext();
         $file = self::dir() . '/' . $name;
         $ok = false; $msg = '';
         try {

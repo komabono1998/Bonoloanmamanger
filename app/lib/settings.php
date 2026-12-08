@@ -5,7 +5,7 @@ function setting_defaults(): array
 {
     return [
         // business identity
-        'business_name' => 'Bono Loan Manager',
+        'business_name' => 'Loan Bridge',
         'business_address' => '',
         'business_phone' => '',
         'business_email' => '',

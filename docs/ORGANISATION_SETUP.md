@@ -1,6 +1,6 @@
 # Setting up your organisation (no technical knowledge needed)
 
-Bono gives every organisation its own private space: its own people, offices, roles, loan process and approval rules. Nobody from another organisation can
+Loan Bridge gives every organisation its own private space: its own people, offices, roles, loan process and approval rules. Nobody from another organisation can
 see your data. This guide takes you from "new account" to "ready for the first loan". The **Setup guide** page inside the system (Administration → Setup Guide)
 follows the same steps and ticks each one for you.
 

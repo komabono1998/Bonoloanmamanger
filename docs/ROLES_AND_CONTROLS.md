@@ -1,6 +1,6 @@
 # Roles, access control and separation of duties
 
-Implements *Bono Loan Manager — Cloud-Based Loan Management System, Architecture, User Roles and Access Control Specification v3.0*.
+Implements *Loan Bridge — Cloud-Based Loan Management System, Architecture, User Roles and Access Control Specification v3.0*.
 All permissions are enforced **on the server** for every action; hiding a menu item is never the control. Every record also carries a **branch**; users only see records of the branches
 assigned to them (the COO sees all). Cross-branch access by guessing an ID is refused (`You do not have access to records of that branch.`).
 

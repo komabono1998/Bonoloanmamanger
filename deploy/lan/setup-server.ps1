@@ -5,7 +5,7 @@ param([string]$Drive = '', [string]$DataRoot = '', [switch]$SkipFirewall)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Write-Host ''
-Write-Host 'Bono Loan Manager - office server set-up' -ForegroundColor Cyan
+Write-Host 'Loan Bridge - office server set-up' -ForegroundColor Cyan
 Write-Host "Program folder: $root"
 
 if (-not (Test-Path (Join-Path $root 'index.php'))) { throw 'index.php was not found: run this from the unzipped program folder (deploy\lan).' }
@@ -52,8 +52,8 @@ return [
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($SkipFirewall) { Write-Host 'Firewall step skipped.' }
 elseif ($isAdmin) {
-    Get-NetFirewallRule -DisplayName 'Bono Loan Manager (office network)' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-    New-NetFirewallRule -DisplayName 'Bono Loan Manager (office network)' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 80 -Profile Private | Out-Null
+    Get-NetFirewallRule -DisplayName 'Loan Bridge (office network)' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    New-NetFirewallRule -DisplayName 'Loan Bridge (office network)' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 80 -Profile Private | Out-Null
     Write-Host 'Firewall: private networks may reach port 80.' -ForegroundColor Green
 } else {
     Write-Host 'Firewall not changed (not running as Administrator). Right-click setup-server.bat > Run as administrator to do this step too.' -ForegroundColor Yellow

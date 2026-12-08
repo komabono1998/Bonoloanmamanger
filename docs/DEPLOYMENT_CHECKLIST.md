@@ -1,6 +1,6 @@
 # Deployment checklist and verification record
 
-This is the sign-off sheet for putting Bono Loan Manager into service. Work down it for every new installation. The second half records what was
+This is the sign-off sheet for putting Loan Bridge into service. Work down it for every new installation. The second half records what was
 verified on this version and what was **not** (be honest with yourself about the second list before real money moves through the system).
 
 ## 1. Before go-live (every installation)
@@ -52,7 +52,7 @@ Everything below was run against the final code on SQLite (the engine used on an
 
 | Capability | How it was checked |
 |---|---|
-| Neutral sign-in page that names no organisation | HTTP: the page shows "Sign in" and asks for the organisation code; the tab title says "Bono" |
+| Neutral sign-in page that names no organisation | HTTP: the page shows "Sign in" and asks for the organisation code; the tab title says "Loan Bridge" |
 | An organisation creates itself, gets a permanent code, and its administrator is taken to the Setup guide | HTTP onboarding run (register, code shown, sign in with the code) |
 | Add, edit and remove **custom roles**; copy from a standard role; plain-language permissions; technical rights can never be handed to a business role | unit tests and HTTP flow |
 | Roles of any name appear in the **loan process** table, in user pick-lists, in officer and cashier filters and in notices (all based on what a role may do, not its name) | unit tests |

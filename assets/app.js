@@ -1,4 +1,4 @@
-/* Bono Loan Manager - small, dependency-free UI helpers (works fully offline). */
+/* Loan Bridge - small, dependency-free UI helpers (works fully offline). */
 (function () {
   'use strict';
 

@@ -1,4 +1,4 @@
-# Bono Loan Manager - production image (PHP 8.2 + Apache + PostgreSQL client tools for backups)
+# Loan Bridge - production image (PHP 8.2 + Apache + PostgreSQL client tools for backups)
 FROM php:8.2-apache
 
 RUN apt-get update \

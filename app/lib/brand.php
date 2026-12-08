@@ -74,7 +74,7 @@ function letterhead_lines(): array
     return array_values(array_filter([$b['name'], $b['address'], $b['contact'], $b['ids']]));
 }
 
-/** Short code for numbering, e.g. "Green Valley Savings" -> GVS, "Bono" -> BON. */
+/** Short code for numbering, e.g. "Green Valley Savings" -> GVS, "Bridge" -> BRI. */
 function institution_code_from(string $name): string
 {
     $words = preg_split('/[^A-Za-z0-9]+/', trim($name), -1, PREG_SPLIT_NO_EMPTY);
@@ -119,25 +119,23 @@ function brand_theme_css(): string
 }
 
 /**
- * The Bono logo as inline SVG, animated on arrival: the dark bar drops in, the blue and orange blocks slide out, the dot pops, three growth bars
- * rise one after another, then the name is drawn left to right and the line underneath is traced. Colours follow the light / dark theme.
+ * The Loan Bridge logo as inline SVG, animated on arrival: the tile drops in, the piers rise, the arch is drawn across, the hangers and the deck
+ * follow, then the name is drawn left to right and the line underneath is traced. Colours follow the light / dark theme.
  * With "reduce motion" switched on in the device, it is simply shown.
  */
-function animated_logo(string $label = 'Bono Core Banking System'): string
+function animated_logo(string $label = 'Loan Bridge - Loan Management System'): string
 {
-    $a = fn(string $f) => e(asset($f));
-    return '<svg class="logo-anim" viewBox="262 200 1440 428" role="img" aria-label="' . e($label) . '" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
-        . '<defs>'
-        . '<mask id="lm-word" maskUnits="userSpaceOnUse" x="690" y="262" width="810" height="224"><image href="' . $a('bono-word.png') . '" x="690" y="262" width="810" height="224"/></mask>'
-        . '<mask id="lm-tag" maskUnits="userSpaceOnUse" x="680" y="526" width="1016" height="54"><image href="' . $a('bono-tag.png') . '" x="680" y="526" width="1016" height="54"/></mask>'
-        . '<clipPath id="lc-word"><rect class="la-reveal" x="690" y="256" width="820" height="236"/></clipPath>'
-        . '</defs>'
-        . '<path class="la-bar" d="M351 213H294A20 20 0 0 0 274 233V532A20 20 0 0 0 294 552H351Z"/>'
-        . '<g class="la-blue"><path d="M363 214H454A79 79 0 0 1 454 371H363Z"/><circle class="la-dot" cx="450.5" cy="292.5" r="19.5"/></g>'
-        . '<g class="la-orange"><path d="M363 384H467A84 84 0 0 1 467 551H363Z"/>'
-        . '<rect class="la-b la-b1" x="408" y="500" width="15" height="22" rx="4"/><rect class="la-b la-b2" x="438" y="479" width="15" height="43" rx="4"/><rect class="la-b la-b3" x="469" y="456" width="15" height="66" rx="4"/></g>'
-        . '<g clip-path="url(#lc-word)"><rect class="la-word" x="690" y="262" width="810" height="224" mask="url(#lm-word)"/></g>'
-        . '<rect class="la-tag" x="680" y="526" width="1016" height="54" mask="url(#lm-tag)"/>'
-        . '<rect class="la-ul-g" x="793" y="608" width="898" height="4" rx="2"/><rect class="la-ul-o" x="683" y="608" width="106" height="4" rx="2"/>'
+    return '<svg class="logo-anim" viewBox="0 0 1440 390" role="img" aria-label="' . e($label) . '" xmlns="http://www.w3.org/2000/svg">'
+        . '<defs><clipPath id="lc-word"><rect class="la-reveal" x="415" y="60" width="1025" height="220"/></clipPath></defs>'
+        . '<rect class="la-tile" x="10" y="30" width="340" height="340" rx="66"/>'
+        . '<g transform="translate(0 -30)">'
+        . '<rect class="la-pier" x="70" y="276" width="28" height="56" rx="6"/><rect class="la-pier" x="282" y="276" width="28" height="56" rx="6"/>'
+        . '<path class="la-arch" pathLength="1" d="M65 262Q190 42 315 262"/>'
+        . '<rect class="la-b la-b1" x="122" y="180" width="14" height="76" rx="5"/><rect class="la-b la-b2" x="183" y="156" width="14" height="100" rx="5"/><rect class="la-b la-b3" x="244" y="180" width="14" height="76" rx="5"/>'
+        . '<rect class="la-deck" x="42" y="248" width="296" height="32" rx="10"/>'
+        . '</g>'
+        . '<g clip-path="url(#lc-word)"><text class="la-word" x="420" y="236" textLength="1000" lengthAdjust="spacingAndGlyphs">Loan Bridge</text></g>'
+        . '<text class="la-tag" x="424" y="318" textLength="992" lengthAdjust="spacing">LOAN MANAGEMENT SYSTEM</text>'
+        . '<rect class="la-ul-g" x="528" y="350" width="892" height="5" rx="2"/><rect class="la-ul-o" x="422" y="350" width="106" height="5" rx="2"/>'
         . '</svg>';
 }

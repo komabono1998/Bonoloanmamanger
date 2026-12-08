@@ -1,7 +1,7 @@
 <?php
 /**
  * Host check: upload to the web root, open it in the browser, read the result, then DELETE it.
- * It shows whether this hosting account can run Bono Loan Manager (PHP version, extensions, SQLite, writable folders, limits).
+ * It shows whether this hosting account can run Loan Bridge (PHP version, extensions, SQLite, writable folders, limits).
  * It shows no passwords or data.
  */
 header('Content-Type: text/html; charset=utf-8');
@@ -50,6 +50,6 @@ $allReq = true; foreach ($rows as [, $ok, , $req]) if ($req && !$ok) $allReq = f
 ?><!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Host check</title>
 <style>body{font:15px/1.5 system-ui,Segoe UI,Arial;max-width:760px;margin:2rem auto;padding:0 1rem;color:#1b2333}h1{margin-bottom:.2rem}table{border-collapse:collapse;width:100%}td{border-bottom:1px solid #e3e7ee;padding:.4rem .5rem;vertical-align:top}.ok{color:#14663f;font-weight:700}.bad{color:#b53030;font-weight:700}.opt{color:#9a6b00;font-weight:700}.banner{padding:.8rem 1rem;border-radius:8px;margin:1rem 0;font-weight:600}.g{background:#e3f4ea}.r{background:#fbe5e5}small{color:#667}</style>
 <h1>Host check</h1><small><?= htmlspecialchars($_SERVER['HTTP_HOST'] ?? '') ?></small>
-<div class="banner <?= $allReq ? 'g' : 'r' ?>"><?= $allReq ? 'This hosting account can run Bono Loan Manager. Delete this file now.' : 'Something required is missing (see the red items). This hosting account cannot run Bono Loan Manager as it is.' ?></div>
+<div class="banner <?= $allReq ? 'g' : 'r' ?>"><?= $allReq ? 'This hosting account can run Loan Bridge. Delete this file now.' : 'Something required is missing (see the red items). This hosting account cannot run Loan Bridge as it is.' ?></div>
 <table><?php foreach ($rows as [$what, $ok, $detail, $req]): ?><tr><td><?= htmlspecialchars($what) ?></td><td class="<?= $ok ? 'ok' : ($req ? 'bad' : 'opt') ?>"><?= $ok ? 'OK' : ($req ? 'MISSING' : 'optional') ?></td><td><small><?= htmlspecialchars($detail) ?></small></td></tr><?php endforeach; ?></table>
 <p><small>After installing, check that <b>/storage/db/</b> and <b>/app/</b> show "403 Forbidden" in the browser. Delete hostcheck.php when you are done.</small></p>

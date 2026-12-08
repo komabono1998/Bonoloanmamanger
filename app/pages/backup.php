@@ -36,7 +36,7 @@ if ($a === 'export') {
     q('INSERT INTO export_history(at, user_id, kind, format, rows_total) VALUES (?,?,?,?,?)', [now(), uid(), 'Full data export', 'tar of CSV', 0]);
     while (ob_get_level() > 0) ob_end_clean();
     header('Content-Type: application/x-tar');
-    header('Content-Disposition: attachment; filename="' . 'bono' . '_data_export_' . date('Ymd') . '.tar"');
+    header('Content-Disposition: attachment; filename="' . 'loanbridge' . '_data_export_' . date('Ymd') . '.tar"');
     header('Content-Length: ' . filesize($tar));
     readfile($tar); @unlink($tar);
     exit;

@@ -7,8 +7,8 @@ if %errorlevel% neq 0 (
   pause
   exit /b 1
 )
-netsh advfirewall firewall delete rule name="Bono Loan Manager (office network)" >nul 2>&1
-netsh advfirewall firewall add rule name="Bono Loan Manager (office network)" dir=in action=allow protocol=TCP localport=80 profile=private
+netsh advfirewall firewall delete rule name="Loan Bridge (office network)" >nul 2>&1
+netsh advfirewall firewall add rule name="Loan Bridge (office network)" dir=in action=allow protocol=TCP localport=80 profile=private
 echo.
 echo Done. Other computers on the office network can now open  http://THIS-COMPUTER-ADDRESS/bono/
 echo This computer's addresses:
