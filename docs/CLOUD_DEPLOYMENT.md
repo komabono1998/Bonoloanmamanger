@@ -27,7 +27,7 @@ separate backups. This guide covers three ways to host it, the security settings
 ## 2. Option A — Docker Compose on one server (simplest)
 
 ```bash
-cp .env.example .env          # set DOMAIN, APP_KEY (openssl rand -base64 48), DB_PASSWORD
+cp .env.example .env          # set DOMAIN, APP_URL, APP_KEY (openssl rand -base64 48), SETUP_TOKEN (openssl rand -hex 16), DB_PASSWORD
 docker compose up -d --build  # proxy (HTTPS) + app + PostgreSQL
 ```
 Browse to `https://<DOMAIN>/` → the **Setup** page creates the first branch and the System Administrator. The proxy obtains the certificate automatically
@@ -55,6 +55,8 @@ The **System health** page (administrator / COO) lists any item below that is no
 - [ ] `APP_ENV=production` — forces HTTPS redirect, secure `__Host-` session cookie, HSTS, hides errors.
 - [ ] HTTPS everywhere; `TRUST_PROXY=1` only when a trusted proxy sets `X-Forwarded-Proto` / `X-Forwarded-For`.
 - [ ] `APP_KEY` set (long random). MFA seeds are AES-256-GCM encrypted with it; losing it forces everyone to re-enrol MFA.
+- [ ] `SETUP_TOKEN` set before the server is first reachable, so only you can complete first-run setup (the domain shows up in public certificate logs within minutes).
+- [ ] `APP_URL` set to the public https address. Without it, *Forgot password* emails are switched off in production, because the link would otherwise be built from the request's `Host` header, which a client can forge.
 - [ ] Multi-factor authentication required for System Administrator, COO and Branch Manager (default; configurable under Settings → Security & recovery).
 - [ ] Database over TLS (`DB_SSLMODE=require`), restricted network access (only the app servers), application role without superuser.
 - [ ] Encryption at rest on the database disk / provider setting and on the uploads volume or bucket (private, no public ACL).

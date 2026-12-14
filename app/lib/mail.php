@@ -11,10 +11,22 @@ function mail_setting(string $key): string
 
 function mail_configured(): bool { return mail_setting('smtp_host') !== ''; }
 
-/** Absolute link to a page, for emails. APP_URL (e.g. https://loans.example.com) wins; otherwise the current request. */
-function app_url(string $page, array $params = []): string
+/** The configured public origin (APP_URL, else https://DOMAIN), or '' when neither is set. */
+function configured_origin(): string
 {
     $root = rtrim((string)env('APP_URL', ''), '/');
+    if ($root === '' && ($d = trim((string)env('DOMAIN', ''))) !== '' && preg_match('/^[A-Za-z0-9.-]+(:\d+)?$/', $d)) $root = 'https://' . $d;
+    return $root;
+}
+
+/**
+ * Absolute link to a page, for emails. APP_URL (e.g. https://loans.example.com) wins, then DOMAIN; otherwise the current request.
+ * The request's Host header is chosen by the client, so anonymous flows (forgot password) refuse to use it in production:
+ * see PasswordReset::requestFor().
+ */
+function app_url(string $page, array $params = []): string
+{
+    $root = configured_origin();
     if ($root === '') $root = (request_is_https() ? 'https://' : 'http://') . ($_SERVER['HTTP_HOST'] ?? 'localhost');
     if (tenant()) $params['org'] = tenant_slug();
     return $root . parse_url(url($page, $params), PHP_URL_PATH) . '?' . http_build_query(['p' => $page] + $params);

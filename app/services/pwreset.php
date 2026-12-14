@@ -57,6 +57,9 @@ final class PasswordReset
     {
         $identifier = trim($identifier);
         if ($identifier === '') return;
+        // Without a configured origin the link would be built from the Host header of this anonymous request, which an
+        // attacker can set to their own site and so receive the victim's reset token. Refuse in production.
+        if (is_production() && configured_origin() === '') { error_log('Password reset email not sent: set APP_URL (or DOMAIN) so reset links cannot be pointed at another site.'); return; }
         $u = find_user_by_name($identifier);
         if (!$u || $u['status'] !== 'active' || empty($u['email'])) return;
         if ((int)val('SELECT COUNT(*) FROM password_resets WHERE user_id = ? AND created_at > ?', [$u['id'], date('Y-m-d H:i:s', time() - 300)])) return;

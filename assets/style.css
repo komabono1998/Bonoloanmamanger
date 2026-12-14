@@ -249,7 +249,7 @@ body.bare { background: linear-gradient(160deg, var(--side), var(--brand)); }
 .inst-logo { height: 34px; width: auto; vertical-align: middle; margin-right: .5rem; border-radius: 6px; }
 .topbar .logo.sys-mark { background: transparent; object-fit: contain; }
 .foot { display: flex; align-items: center; gap: .5rem; } .foot-mark { height: 18px; width: 18px; }
-.bare-foot { text-align: center; color: rgba(255,255,255,.7); font-size: .8rem; margin-top: 1rem; }
+.bare-foot { text-align: center; color: var(--muted); font-size: .8rem; margin-top: 1rem; }
 
 /* photograph capture + profile pictures */
 .pfp { border-radius: 50%; object-fit: cover; flex: none; display: inline-grid; place-items: center; vertical-align: middle; border: 1px solid var(--line); }
@@ -389,7 +389,7 @@ body.bare { background: #eef3f8; }
 .login-form input::placeholder { color: #b5bac4; }
 .login-form input:focus { outline: none; border-color: var(--th); box-shadow: 0 0 0 3px color-mix(in srgb, var(--th) 14%, transparent); }
 .pw-wrap { position: relative; } .pw-wrap input { padding-right: 3rem; } .pw-toggle { position: absolute; right: .5rem; top: 50%; transform: translateY(-50%); background: none; border: 0; color: var(--muted); cursor: pointer; padding: .4rem; border-radius: 6px; } .pw-toggle:hover { color: var(--ink); background: var(--bg); }
-.login-links { text-align: right; margin-top: .6rem; } .login-links a { color: #1a0dab; text-decoration: underline; font-size: 1rem; }
+.login-links { text-align: right; margin-top: .6rem; } .login-links a { color: var(--th); text-decoration: none; font-size: .95rem; font-weight: 500; } .login-links a:hover, .login-links a:focus-visible { text-decoration: underline; }
 .login-go { text-align: center; margin: 1.2rem 0 .4rem; }
 .btn-navy { background: var(--th); color: #fff; border: 0; border-radius: 8px; padding: .8rem 3.2rem; font: inherit; font-size: 1.2rem; font-weight: 500; cursor: pointer; } .btn-navy:hover { background: color-mix(in srgb, var(--th) 82%, #fff); }
 .bare .org-cta { margin-top: 1.4rem; }
