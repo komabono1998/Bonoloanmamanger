@@ -123,14 +123,25 @@ function get(string $k, $default = '')
     return is_string($v) ? trim($v) : $v;
 }
 
-/** Client address; honours X-Forwarded-For only when TRUST_PROXY=1 (a trusted load balancer / reverse proxy sets it). */
+/**
+ * Client address; honours X-Forwarded-For only when TRUST_PROXY=1 (a trusted load balancer / reverse proxy sets it).
+ * The left of X-Forwarded-For is whatever the browser sent, so it cannot be trusted: a client could send
+ * "X-Forwarded-For: 1.2.3.4" to dodge the sign-in throttle and falsify the audit trail. Proxies append on the right,
+ * so the list is read from the right and the first address that is not one of our own (private) proxies is the client.
+ * If the web server already resolved the client (e.g. Apache mod_remoteip), REMOTE_ADDR is public and is used as is.
+ */
 function client_ip(): string
 {
-    if (env('TRUST_PROXY') === '1' && !empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-        $first = trim(explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'])[0]);
-        if (filter_var($first, FILTER_VALIDATE_IP)) return $first;
+    $remote = $_SERVER['REMOTE_ADDR'] ?? 'cli';
+    if (env('TRUST_PROXY') !== '1' || empty($_SERVER['HTTP_X_FORWARDED_FOR'])) return $remote;
+    $isPublic = fn(string $ip) => (bool)filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+    if ($isPublic($remote)) return $remote;   // reached us directly or already resolved by the web server
+    $hops = array_reverse(array_map('trim', explode(',', (string)$_SERVER['HTTP_X_FORWARDED_FOR'])));
+    foreach ($hops as $ip) {
+        if (!filter_var($ip, FILTER_VALIDATE_IP)) break;   // malformed: stop rather than trust anything further left
+        if ($isPublic($ip)) return $ip;
     }
-    return $_SERVER['REMOTE_ADDR'] ?? 'cli';
+    return $remote;
 }
 
 // ------------------------------------------------------------------ CSRF + flash

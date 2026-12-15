@@ -80,9 +80,11 @@ if ($page === 'manifest') {   // public: lets a phone install the system to its 
     while (ob_get_level() > 0) ob_end_clean();
     header('Content-Type: application/manifest+json; charset=utf-8'); header('Cache-Control: public, max-age=3600');
     $b = brand(); $icons = [];
-    if (logo_url()) { $icons[] = ['src' => logo_url(), 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any']; }
+    $org = brand_is_org() && is_installed() && trim($b['name']) !== '';
+    $name = $org ? $b['name'] : product_name();
+    if ($org && logo_url()) { $icons[] = ['src' => logo_url(), 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any']; }
     else { $icons[] = ['src' => asset('bono-mark.png'), 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any']; }
-    echo json_encode(['name' => $b['name'] . ' - Loan Management', 'short_name' => mb_substr($b['name'], 0, 12), 'start_url' => url('dashboard'), 'scope' => base_url() . '/', 'display' => 'standalone',
+    echo json_encode(['name' => $org ? $name . ' - Loan Management' : $name, 'short_name' => short_app_name($name), 'start_url' => url('dashboard'), 'scope' => base_url() . '/', 'display' => 'standalone',
         'background_color' => '#f4f6fa', 'theme_color' => $b['color'], 'icons' => $icons], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     exit;
 }
@@ -148,5 +150,12 @@ try {
     $content = '<div class="card"><h2>Something went wrong</h2><p>The request could not be completed. The problem has been logged. Please try again or contact the administrator.</p><p><a class="btn" href="' . e(url('dashboard')) . '">Back to dashboard</a></p></div>';
 }
 
+// Automatic backups: checked after the page has been sent, so nobody waits for it. Staff who stay signed in still get daily backups.
+if (user()) register_shutdown_function(function () {
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    try { Backup::autoIfDue(); } catch (Throwable $e) { error_log('Automatic backup: ' . $e->getMessage()); }
+});
+
+$content = str_replace('<script>', '<script nonce="' . $GLOBALS['csp_nonce'] . '">', $content);
 if ($layout === 'print') { echo $content; exit; }
 require BASE_PATH . '/app/views/layout.php';

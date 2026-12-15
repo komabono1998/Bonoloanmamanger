@@ -12,18 +12,30 @@ function env(string $key, $default = null)
         // env.php (returns an array) works on shared hosts that cannot hide dot-files: the web server runs it instead of showing it
         $php = (defined('BASE_PATH') ? BASE_PATH : dirname(__DIR__, 2)) . '/env.php';
         if (is_file($php)) { $arr = include $php; if (is_array($arr)) foreach ($arr as $k => $v) $file[(string)$k] = (string)$v; }
-        if (is_file($path)) {
-            foreach (file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
-                $line = trim($line);
-                if ($line === '' || $line[0] === '#' || !str_contains($line, '=')) continue;
-                [$k, $v] = explode('=', $line, 2);
-                $file[trim($k)] = trim(trim($v), "\"'");
-            }
-        }
+        if (is_file($path)) $file = parse_env_file($path) + $file;
     }
     $v = getenv($key);
     if ($v !== false && $v !== '') return $v;
     return $file[$key] ?? $default;
+}
+
+/** Reads KEY=value lines from a .env file. Supports # comment lines, inline " # comments" and quoted values. */
+function parse_env_file(string $path): array
+{
+    $out = [];
+    foreach (file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+        $line = trim($line);
+        if ($line === '' || $line[0] === '#' || !str_contains($line, '=')) continue;
+        [$k, $v] = explode('=', $line, 2);
+        $v = trim($v);
+        if ($v !== '' && ($v[0] === '"' || $v[0] === "'") && ($end = strpos($v, $v[0], 1)) !== false) {
+            $v = substr($v, 1, $end - 1);                                // quoted value: keep everything inside the quotes
+        } else {
+            $v = trim((string)preg_replace('/\s+#.*$/', '', $v));      // unquoted: drop an inline "# comment"
+        }
+        $out[trim($k)] = $v;
+    }
+    return $out;
 }
 
 function is_production(): bool
@@ -37,6 +49,13 @@ function request_is_https(): bool
     if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') return true;
     if (env('TRUST_PROXY') === '1' && strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') return true;
     return false;
+}
+
+/** True when APP_KEY is missing, still the example placeholder, or too short to be a real secret. */
+function app_key_is_weak(): bool
+{
+    $k = (string)env('APP_KEY', '');
+    return $k === '' || str_starts_with(strtolower($k), 'change-me') || strlen($k) < 32;
 }
 
 /** Key used to encrypt secrets stored in the database (e.g. MFA seeds). 32 bytes derived from APP_KEY. */

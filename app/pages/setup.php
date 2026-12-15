@@ -1,7 +1,9 @@
 <?php
 /** First-run setup: creates the database, default roles/settings, the first branch and the System Administrator. */
 $title = 'Setup';
-post_action(function () {
+$setupToken = (string)env('SETUP_TOKEN', '');   // optional: stops a stranger claiming a freshly deployed public server first
+post_action(function () use ($setupToken) {
+    if ($setupToken !== '') must(hash_equals($setupToken, (string)($_POST['setup_token'] ?? '')), 'The setup token is not correct. It is the SETUP_TOKEN value in the server configuration.');
     $pw = $_POST['password'] ?? '';
     must($pw === ($_POST['password2'] ?? ''), 'The two passwords do not match.');
     install_system(clean(post('business_name')), clean(post('full_name')), post('username'), $pw, clean(post('branch_name')) ?: 'Head Office', post('branch_code') ?: 'HQ',
@@ -11,10 +13,11 @@ post_action(function () {
 });
 ?>
 <div class="card">
-  <img class="sys-logo" src="<?= e(asset('bono-logo.png')) ?>" alt="Bono Loan Management System">
+  <img class="sys-logo" src="<?= e(asset('bono-logo.png')) ?>" alt="<?= e(product_name()) ?>">
   <h1 style="text-align:center">Set up a new organisation</h1>
   <p class="muted" style="text-align:center">First-time setup of the cloud system. This creates the first branch and the <b>System Administrator</b> (holds every user right, all reports and all settings).</p>
   <?php form_open(null) ?>
+    <?php if ($setupToken !== '') field('setup_token', 'Setup token', ['type' => 'password', 'required' => true, 'help' => 'The SETUP_TOKEN value from the server configuration (.env).', 'attrs' => 'autocomplete="off"']); ?>
     <?php field('business_name', 'Institution name', ['required' => true, 'placeholder' => 'Your organisation\'s name', 'attrs' => 'autofocus']); ?>
     <?php field('institution_code', 'Institution code (for staff IDs)', ['help' => 'Optional 2–6 letters, e.g. EMG → staff IDs like EMG-S-0001. Defaults to the initials of your name.']); ?>
     <?php field('business_address', 'Address'); field('business_city', 'Town / district'); field('business_phone', 'Telephone'); field('business_email', 'Email'); field('registration_no', 'Registration number'); field('tax_id', 'Tax ID (TIN)'); ?>

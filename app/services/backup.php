@@ -135,13 +135,28 @@ final class Backup
         }
     }
 
-    /** Take an automatic backup if none succeeded within the configured number of hours. */
-    public static function autoIfDue(): void
+    /**
+     * Take an automatic backup if none succeeded within the configured number of hours. Called after signed-in pages are sent,
+     * by the health probe and by tools/backup_cron.php, so backups keep running while staff stay signed in for days.
+     * Returns true when a backup was attempted. A lock stops two requests backing up at once, and after a failure it waits an hour
+     * before trying again instead of retrying on every page view.
+     */
+    public static function autoIfDue(): bool
     {
         $h = setting_int('backup_auto_hours');
-        if ($h <= 0) return;
+        if ($h <= 0) return false;
         $last = val("SELECT MAX(at) FROM backup_history WHERE status = 'Success'");
-        if (!$last || strtotime($last) < time() - $h * 3600) self::create('Scheduled');
+        if ($last && strtotime($last) >= time() - $h * 3600) return false;
+        $failed = val("SELECT MAX(at) FROM backup_history WHERE status = 'Failed' AND type = 'Scheduled'");
+        if ($failed && strtotime($failed) > time() - 3600) return false;
+        $lock = @fopen(self::dir() . '/.auto.lock', 'c');
+        if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) { if ($lock) fclose($lock); return false; }
+        try {
+            $last = val("SELECT MAX(at) FROM backup_history WHERE status = 'Success'");   // another request may have just finished one
+            if ($last && strtotime($last) >= time() - $h * 3600) return false;
+            self::create('Scheduled');
+            return true;
+        } finally { flock($lock, LOCK_UN); fclose($lock); }
     }
 
     public static function lastSuccess(): ?array

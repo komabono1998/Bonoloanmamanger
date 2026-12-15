@@ -14,6 +14,24 @@ if ($a === 'accept') post_action(function () use ($id) {
 });
 if ($a === 'extend') post_action(function () use ($id) { Loans::extendOffer($id, clean(post('reason'))); return 'Offer validity extended.'; });
 if ($a === 'escalate') post_action(function () use ($id) { Loans::escalate($id, clean(post('reason'))); return 'Loan escalated to the COO.'; });
+// ---- simple process (Settings -> Lending -> Loan process: Simple)
+if ($a === 'q_send') post_action(function () use ($id) {
+    $l = Loans::get($id);
+    $missing = array_column(QuickLoan::todo($l), 'text');
+    must(!$missing, 'Not ready yet: ' . implode(' ', $missing));
+    tx(function () use ($id) { Loans::submit($id); if (setting('assessment_required') === '1' && can('loan.assess')) QuickLoan::autoAssess($id); });
+    return 'Sent for approval.';
+});
+if ($a === 'q_approve') post_action(function () use ($id) {
+    QuickLoan::approve($id, $_POST);
+    return post('client_accepted') ? 'Approved. The loan is ready to pay out.' : 'Approved. Record the client\'s acceptance, then pay out.';
+});
+if ($a === 'q_reject') post_action(function () use ($id) { Loans::reject($id, clean(post('reason'))); return 'Application rejected.'; });
+if ($a === 'q_return') post_action(function () use ($id) { Loans::returnForCorrection($id, clean(post('reason')), 'application'); return 'Sent back to the loan officer.'; });
+if ($a === 'q_payout') post_action(function () use ($id) {
+    QuickLoan::payOut($id, $_POST);
+    return ['Paid out. The loan is now active and its repayment schedule is ready.', url('loan', ['id' => $id, 'tab' => 'schedule'])];
+});
 if ($a === 'close') post_action(function () use ($id) { Loans::manualClose($id, clean(post('note'))); return 'Loan closed.'; });
 if ($a === 'waive') post_action(function () use ($id) {
     Loans::waive($id, post('component'), parse_money(post('amount'), 'Waiver amount'), clean(post('reason')));
@@ -94,10 +112,13 @@ $bal = Loans::balances($id);
 $st = $loan['status'];
 $act = '';
 if (in_array($st, ['Draft', 'Returned for Correction'], true) && can('loan.create')) $act .= btn('Edit', url('loans', ['a' => 'edit', 'id' => $id]));
+$simple = QuickLoan::enabled();
+if (!$simple) {
 if (in_array($st, ['Draft', 'Returned for Correction'], true) && can('loan.create')) $act .= '<form method="post" action="' . e(url('loan', ['id' => $id, 'a' => 'submit'])) . '" style="display:inline">' . csrf_field() . '<button class="btn primary">Submit for review</button></form>';
 if ($st === 'Submitted' && can('loan.assess')) $act .= btn('Credit assessment', url('assessment', ['id' => $id]), 'primary');
 if (in_array($st, ['Submitted', 'Under Review'], true) && can('loan.approve')) $act .= btn('Review & approve', url('approvals', ['id' => $id]), 'primary');
 if ($st === 'Approved' && $loan['acceptance_status'] === 'Accepted' && can('loan.disburse')) $act .= btn('Disburse', url('disbursements', ['id' => $id]), 'primary');
+}
 if ($loan['approved_principal']) $act .= btn('Offer letter', url('print', ['doc' => 'offer', 'id' => $id]));
 if ($loan['disbursed_at']) $act .= btn('Statement', url('print', ['doc' => 'statement', 'id' => $id]));
 if (in_array($st, Loans::OPEN_STATUSES, true) && can('payment.record')) $act .= btn('Receive payment', url('payments', ['loan_id' => $id]), 'primary');
@@ -111,7 +132,9 @@ echo '<div class="kpis">'
     . ($loan['disbursed_at'] ? kpi('Total outstanding', ugx($bal['total']), 'P ' . num($bal['principal']) . ' · I ' . num($bal['interest']) . ' · Pen ' . num($bal['penalty']), $bal['total'] > 0 ? ($st === 'Overdue' ? 'bad' : 'warn') : '')
         . kpi('Due date', e(fmt_date($loan['due_date'])), $st === 'Overdue' ? Loans::overdueInfo($loan)['days'] . ' days overdue' : '', $st === 'Overdue' ? 'bad' : '') : '')
     . '</div>';
+if ($simple) require BASE_PATH . '/app/views/quickloan_next.php';
 $stages = Workflow::stages($loan);
+if ($simple) echo '<details class="wf-full"><summary>Full 11-stage checklist</summary>';
 echo '<div class="card wf-card"><div class="card-h"><h2>Application workflow</h2><span class="muted">Application ID ' . e($loan['loan_no']) . ' · version ' . (int)$loan['app_version'] . '</span></div><ol class="wf">';
 foreach ($stages as $s) {
     $mark = ['done' => '&#10003;', 'na' => 'N/A', 'stopped' => '&#10005;', 'returned' => '&#8630;'][$s['state']] ?? $s['no'];
@@ -142,6 +165,7 @@ if ($wfh) {
     echo '</details>';
 }
 echo '</div>';
+if ($simple) echo '</details>';
 $tabs = ['overview' => 'Application', 'guarantors' => 'Guarantors', 'securities' => 'Security', 'documents' => 'Documents', 'schedule' => 'Repayment schedule', 'statement' => 'Statement', 'payments' => 'Payments', 'history' => 'History'];
 tabs($tabs, $tab);
 

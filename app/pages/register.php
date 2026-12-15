@@ -15,7 +15,7 @@ if ($enabled) post_action(function () {
 });
 ?>
 <div class="card wide">
-  <img class="sys-logo" src="<?= e(asset('bono-logo.png')) ?>" alt="Bono Loan Management System">
+  <img class="sys-logo" src="<?= e(asset('bono-logo.png')) ?>" alt="<?= e(product_name()) ?>">
   <h1 style="text-align:center">Set up a new organisation</h1>
   <?php if (!$enabled): ?>
     <div class="notice">Self-service registration is switched off on this installation. Ask the platform administrator to create your organisation.</div>

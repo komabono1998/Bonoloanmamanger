@@ -60,6 +60,8 @@ final class System
         if (!is_production()) $notes[] = 'APP_ENV is not "production"';
         if (!request_is_https()) $notes[] = 'this request is not over HTTPS';
         if (!env('APP_KEY')) $notes[] = 'APP_KEY is not set (MFA seeds use a development key)';
+        elseif (app_key_is_weak()) $notes[] = 'APP_KEY is still the example value or shorter than 32 characters — generate one with: openssl rand -base64 48 (existing users must then set up MFA again)';
+        if (is_production() && configured_origin() === '') $notes[] = 'APP_URL is not set, so "Forgot password" emails are switched off — set APP_URL to the public https address';
         if (!db_is_pg()) $notes[] = 'running on SQLite — use managed PostgreSQL for multi-user cloud production';
         if (!setting('rto_hours') || !setting('rpo_hours')) $notes[] = 'recovery objectives (RTO/RPO) are not recorded';
         $h['production_notes'] = $notes;

@@ -6,7 +6,7 @@ post_action(function () {
 });
 ?>
 <div class="card">
-  <img class="sys-logo" src="<?= e(asset('bono-logo.png')) ?>" alt="Bono Loan Management System">
+  <img class="sys-logo" src="<?= e(asset('bono-logo.png')) ?>" alt="<?= e(product_name()) ?>">
   <h1 style="text-align:center">Reset your password</h1>
   <p class="muted" style="text-align:center">Enter your username, email or Staff ID. We will email you a link to choose a new password.</p>
   <?php form_open(null) ?>

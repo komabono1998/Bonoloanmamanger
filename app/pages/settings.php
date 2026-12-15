@@ -33,6 +33,7 @@ $GROUPS = [
         'freq_mode' => ['Weekly / daily frequency means', 'select', ['collection_method' => 'Collection method only (single instalment at maturity)', 'installments' => 'Multiple instalments within the term']],
         'maturity_basis' => ['Maturity date counted from', 'select', ['disbursement' => 'Disbursement date', 'approval' => 'Approval date']],
         'maturity_holiday_roll' => ['Roll maturity forward to next working day', 'checkbox'], 'offer_validity_days' => ['Offer validity (working days)', 'number'],
+        'loan_flow' => ['Loan process', 'select', ['simple' => 'Simple: Apply → Approve → Pay out (recommended)', 'full' => 'Detailed: separate assessment, approval, acceptance and disbursement screens'], 'Both use the same checks, limits and separation of duties. Simple mode records the credit assessment automatically from the application and the client\'s acceptance at approval.'],
         'assessment_required' => ['Credit assessment required before approval', 'checkbox'], 'requested_max_loan' => ['Maximum loan amount (UGX, 0 = none)', 'money'],
     ]],
     'workflow' => ['Loan workflow', 'settings.policy', [
@@ -293,7 +294,7 @@ if ($tab === 'security' && Backup::ageHours() === null) echo '<div class="notice
 form_open(url('settings', ['a' => 'save', 'tab' => $tab]));
 foreach ($g[2] as $key => $def) {
     [$label, $type] = $def;
-    $help = is_string($def[2] ?? null) ? $def[2] : '';
+    $help = is_string($def[2] ?? null) ? $def[2] : (is_string($def[3] ?? null) ? $def[3] : '');
     if ($type === 'dockinds') {
         $cur = array_map('trim', explode(',', setting($key)));
         echo '<div class="fld span4"><label>' . e($label) . '</label><div class="perm-grid">';

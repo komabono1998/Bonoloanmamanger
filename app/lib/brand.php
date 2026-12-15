@@ -10,13 +10,60 @@ function logo_url(): ?string
     return setting('business_logo') !== '' ? url('logo', ['v' => setting('business_logo')]) : null;
 }
 
+/** The software's own name (not the institution's). Set APP_NAME to rebrand, e.g. APP_NAME="Loan Bridge". */
+function product_name(): string
+{
+    $n = trim((string)env('APP_NAME', ''));
+    return $n !== '' ? $n : 'Bono Loan Management System';
+}
+
+/** Product colour for signed-out pages that belong to no single organisation. Set APP_COLOR (#rrggbb) to change it. */
+function product_color(): string
+{
+    $c = (string)env('APP_COLOR', '');
+    return preg_match('/^#[0-9A-Fa-f]{6}$/', $c) ? $c : '#0b5c4d';
+}
+
+/**
+ * Is this page shown on behalf of one organisation? On a multi-organisation server a signed-out visitor who has not picked an
+ * organisation sees the product's own name and colour, never another institution's name.
+ */
+function brand_is_org(): bool
+{
+    return !(class_exists('Tenancy') && Tenancy::enabled() && !tenant() && !user());
+}
+
+/** The brand colour used everywhere (interface theme, browser bar, installed-app manifest). */
+function brand_hex(): string
+{
+    if (!brand_is_org()) return product_color();
+    return preg_match('/^#[0-9A-Fa-f]{6}$/', setting('brand_color')) ? setting('brand_color') : '#e8631a';
+}
+
+/** A home-screen label of at most 12 characters: the name itself when short, otherwise its initials (e.g. "NUFM SACCO"). */
+function short_app_name(string $name): string
+{
+    $name = trim(preg_replace('/\s+/', ' ', $name));
+    if (mb_strlen($name) <= 12) return $name;
+    $skip = ['and', 'of', 'the', 'for', '&', 'limited', 'ltd', 'society', 'co-operative', 'cooperative', 'savings', 'credit'];
+    $words = array_values(array_filter(explode(' ', $name), fn($w) => !in_array(mb_strtolower($w), $skip, true)));
+    if (preg_match('/\b(sacco|savings and credit co-?operative)\b/i', $name)) {
+        $ini = mb_strtoupper(implode('', array_map(fn($w) => mb_substr($w, 0, 1), array_filter($words, fn($w) => mb_strtolower($w) !== 'sacco'))));
+        return mb_substr($ini, 0, 6) . ' SACCO';
+    }
+    $out = '';
+    foreach ($words as $w) { if (mb_strlen(trim($out . ' ' . $w)) > 12) break; $out = trim($out . ' ' . $w); }
+    if (mb_strlen($out) >= 4) return $out;
+    return mb_substr(mb_strtoupper(implode('', array_map(fn($w) => mb_substr($w, 0, 1), $words))) ?: $name, 0, 12);
+}
+
 function brand(): array
 {
     $addr = array_filter([setting('business_address'), setting('business_city'), setting('business_country')]);
     $contact = array_filter([setting('business_phone'), setting('business_phone2'), setting('business_email'), setting('business_website')]);
     $ids = array_filter([setting('registration_no') !== '' ? 'Reg. No. ' . setting('registration_no') : '', setting('tax_id') !== '' ? 'TIN ' . setting('tax_id') : '']);
     return ['name' => setting('business_name'), 'address' => implode(', ', $addr), 'contact' => implode('  ·  ', $contact), 'ids' => implode('  ·  ', $ids),
-        'tagline' => setting('business_tagline'), 'color' => preg_match('/^#[0-9A-Fa-f]{6}$/', setting('brand_color')) ? setting('brand_color') : '#0b5c4d', 'logo' => logo_url()];
+        'tagline' => setting('business_tagline'), 'color' => brand_hex(), 'logo' => logo_url()];
 }
 
 /** Letterhead block used on every printed / exported document. */
@@ -104,7 +151,7 @@ function hex_to_hsl(string $hex): array
 /** The app's colour theme, derived from the institution brand colour so the whole interface matches the letterhead. */
 function brand_theme_css(): string
 {
-    $hex = preg_match('/^#[0-9A-Fa-f]{6}$/', setting('brand_color')) ? setting('brand_color') : '#e8631a';
+    $hex = brand_hex();
     [$h, $s] = hex_to_hsl($hex);
     $s = max(.35, $s);
     $c = fn(float $hh, float $ss, float $ll) => sprintf('hsl(%d,%d%%,%d%%)', round(fmod($hh + 360, 360)), round($ss * 100), round($ll * 100));
