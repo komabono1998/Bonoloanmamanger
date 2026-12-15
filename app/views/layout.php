@@ -9,7 +9,7 @@ if (is_installed() && user()) {
         if (can_any('loan.approve|payment.reverse|expense.approve|till.reconcile|eod.approve|backup.authorize')) $inboxN = count(Approvals::inbox());
     } catch (Throwable $e) {}
 }
-$pageTitle = ($title ? $title . ' · ' : '') . (is_installed() ? business_name() : 'Bono Loan Management System');
+$pageTitle = ($title ? $title . ' · ' : '') . (is_installed() && brand_is_org() && business_name() !== '' ? business_name() : product_name());
 $curBranch = (is_installed() && user()) ? branch_id() : 0;
 $business = can_any('client.view|loan.view|payment.view|eod.view|till.use');
 $locked = is_installed() && user() && password_change_locked();   // only when the grace period is over, the password expired or the policy is "lock"
@@ -34,7 +34,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
   <main class="bare-main">
     <?php foreach ($flashes as [$t, $m]): ?><div class="flash <?= e($t) ?>"><?= e($m) ?></div><?php endforeach; ?>
     <?= $content ?>
-    <p class="bare-foot">Bono Loan Management System</p>
+    <p class="bare-foot"><?= e(product_name()) ?></p>
   </main>
 <?php else: ?>
   <?php
@@ -57,6 +57,8 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
         $groups = [];
         foreach ($ROUTES as $key => [$f, $perm, $group, $label]) {
             if (!$group || ($perm && !can_any($perm))) continue;
+            if ($key === 'assessment' && QuickLoan::enabled()) continue;   // simple mode assesses automatically
+            if ($key === 'loans' && QuickLoan::enabled()) $label = 'Loans';
             $groups[$group][] = [$key, $label];
         }
         foreach ($groups as $g => $items): ?>
@@ -127,7 +129,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
         <?php foreach ($flashes as [$t, $m]): ?><div class="flash <?= e($t) ?>"><?= e($m) ?></div><?php endforeach; ?>
         <?= $content ?>
       </main>
-      <footer class="foot"><img src="<?= e(asset('bono-mark.png')) ?>" alt="" class="foot-mark"> <?= e(business_name()) ?> · Bono Loan Management System · all amounts in <?= e(setting('currency')) ?> · signed in over <?= request_is_https() ? 'HTTPS' : 'HTTP (local)' ?></footer>
+      <footer class="foot"><img src="<?= e(asset('bono-mark.png')) ?>" alt="" class="foot-mark"> <?= e(business_name()) ?> · <?= e(product_name()) ?> · all amounts in <?= e(setting('currency')) ?> · signed in over <?= request_is_https() ? 'HTTPS' : 'HTTP (local)' ?></footer>
     </div>
   </div>
 <?php endif; ?>

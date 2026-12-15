@@ -46,6 +46,16 @@ backup / restore (SQLite `VACUUM INTO`, PostgreSQL `pg_dump`/`pg_restore`), the 
 | Architecture, ledger model, state machines | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Tables & relationships | [docs/DATABASE.md](docs/DATABASE.md) |
 
+## The loan process
+
+By default loans take three steps (**Settings → Lending → Loan process: Simple**):
+
+1. **Apply** – the loan officer fills one form (client, amount, months, purpose, income, expenses) and presses *Send for approval*. The credit assessment is recorded automatically from those figures, including the largest affordable amount. If something is missing (KYC, guarantor, security) the application is kept as a draft and the loan page lists each item with a button to fix it.
+2. **Approve** – a manager (never the officer who applied) sees the assessment, the terms and what the client will receive, and approves with one click. Ticking *The client has accepted these terms* records the acceptance at the same time.
+3. **Pay out** – choose cash, mobile money or bank transfer, tick one confirmation, and the loan becomes active with its repayment schedule.
+
+The loan list has *My drafts*, *To approve* and *To pay out* filters. Underneath, the same checks run as in the detailed process: approval limits and COO escalation, offer expiry, till cash, separation of duties and the general ledger. Switch to *Detailed* to use the separate assessment, approval, acceptance and disbursement screens.
+
 ## What's new in v3 (vs. the offline edition)
 
 | Area | Change |

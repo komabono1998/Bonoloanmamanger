@@ -33,7 +33,7 @@ if (is_post()) {
 }
 ?>
 <div class="card login-card">
-  <img class="sys-logo" src="<?= e(asset('bono-logo.png')) ?>" alt="Bono Loan Management System">
+  <img class="sys-logo" src="<?= e(asset('bono-logo.png')) ?>" alt="<?= e(product_name()) ?>">
   <?php if ($fresh): ?><h1 style="text-align:center">Sign in</h1>
   <?php else: ?><h1 style="text-align:center"><?php if (logo_url()): ?><img src="<?= e(logo_url()) ?>" alt="" class="inst-logo"><?php endif; ?><?= e(business_name()) ?></h1><?php endif; ?>
   <?php if ($mfaStep): ?>

@@ -62,6 +62,8 @@ The **System health** page (administrator / COO) lists any item below that is no
 - [ ] Encryption at rest on the database disk / provider setting and on the uploads volume or bucket (private, no public ACL).
 - [ ] No demo data (`tools/seed_demo.php` is removed from the production image).
 - [ ] Recovery objectives (RTO/RPO) approved by management and recorded in Settings.
+- [ ] Hourly backup cron job installed (`tools/backup_cron.php`) and `/health` shows `"backup":"ok"`.
+- [ ] `APP_NAME` / `APP_COLOR` set if the software is rebranded (e.g. Loan Bridge), so signed-out pages and the installed phone app show the product, not one organisation.
 - [ ] Dependencies/updates: rebuild the image regularly (`docker compose build --pull`), keep the OS and PostgreSQL patched.
 
 ## 6. Backups and disaster recovery
@@ -71,6 +73,7 @@ The **System health** page (administrator / COO) lists any item below that is no
 | Database | Provider's automated backups + PITR (recommended primary protection) **and** the application's verified `pg_dump -Fc` backups (every approved EOD, scheduled, manual). Each dump is re-read with `pg_restore --list` before it is reported as successful |
 | Documents | Application archives local uploads next to each database backup (`*_files.tar`); with an S3 bucket enable versioning + replication |
 | Off-site copy | Copy `/data/backups` to a different account/region daily (object storage lifecycle rule, `rclone`, or provider snapshot) |
+| Scheduled | Every signed-in page view and every `/health` check takes a backup once the last good one is older than *Automatic backup* (Settings, default 24 h), after the page has been sent. On quiet servers add an hourly cron job: `0 * * * * php /path/to/app/tools/backup_cron.php` (covers every organisation; exit code 1 = a backup failed). After a failure it waits an hour before retrying |
 | Monitoring | `/health` goes `degraded` when the last verified backup is older than twice the backup interval; the dashboard warns; failed EOD backups are recorded on the EOD |
 
 **Controlled restore:** the System Administrator requests a restore of a specific backup → the **COO authorizes** (separate account, valid 24 h) → the Administrator executes it. The app verifies the
