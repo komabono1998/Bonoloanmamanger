@@ -27,6 +27,7 @@ $pwReminder = is_installed() && user() && !empty(user()['must_change_password'])
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="<?= e(url('manifest')) ?>">
 <link rel="stylesheet" href="<?= e(asset('style.css')) ?>">
+<link rel="stylesheet" href="<?= e(asset('ledger.css')) ?>">
 <style><?= brand_theme_css() ?></style>
 </head>
 <body class="<?= $layout === 'bare' ? 'bare' : 'app' ?>"<?= $layout === 'bare' ? '' : ' data-idle-ms="' . (int)(setting_int('session_timeout_min') * 60000) . '"' ?>>
