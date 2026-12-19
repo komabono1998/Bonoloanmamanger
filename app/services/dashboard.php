@@ -41,6 +41,67 @@ final class Dashboard
         return $o;
     }
 
+    /**
+     * "Today first" figures for the top of the dashboard: money due and collected today, the user's work queue and the few numbers
+     * that describe portfolio health. Each figure is computed once here; the dashboard shows each figure once.
+     */
+    public static function today(?array $only): array
+    {
+        $asOf = reporting_date();
+        $L = self::loans($only);
+        $BP = branch_scope('p.branch_id', $only);
+        $open = "l.status IN ('Active','Overdue')";
+        $o = ['as_of' => $asOf];
+        // due today: current schedule instalments falling due today on open loans
+        $due = row("SELECT COUNT(DISTINCT rs.loan_id) AS n, COALESCE(SUM(rs.total_due),0) AS a FROM repayment_schedules rs JOIN loans l ON l.id = rs.loan_id
+                    WHERE rs.status = 'Current' AND rs.due_date = ? AND $open AND $L", [$asOf]);
+        $o['due_n'] = (int)$due['n']; $o['due_amount'] = (int)$due['a'];
+        $o['overdue_n'] = (int)val("SELECT COUNT(*) FROM loans l WHERE l.status = 'Overdue' AND $L");
+        $o['overdue_amount'] = (int)val("SELECT COALESCE(SUM(b.total_out),0) FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id WHERE l.status = 'Overdue' AND $L");
+        $port = row("SELECT COUNT(*) AS n, COALESCE(SUM(b.principal_out),0) AS pr FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id WHERE $open AND $L");
+        $o['active_n'] = (int)$port['n']; $o['principal_out'] = (int)$port['pr'];
+        $par = (int)val("SELECT COALESCE(SUM(b.principal_out),0) FROM loans l JOIN v_loan_balances b ON b.loan_id = l.id WHERE l.status = 'Overdue' AND l.overdue_since IS NOT NULL AND " . sql_daydiff('?', 'l.overdue_since') . " > 30 AND $L", [$asOf]);
+        $o['par30'] = $o['principal_out'] > 0 ? round($par / $o['principal_out'] * 100, 1) : 0.0;
+        $o['clients'] = (int)val('SELECT COUNT(*) FROM clients WHERE ' . branch_scope('branch_id', $only) . client_scope('clients'));
+        $monthStart = date('Y-m-01', strtotime($asOf));
+        $o['disbursed_month'] = (int)val("SELECT COALESCE(SUM(d.approved_principal),0) FROM disbursements d JOIN loans l ON l.id = d.loan_id WHERE $L AND d.business_date BETWEEN ? AND ?", [$monthStart, $asOf]);
+        $o['disbursed_month_n'] = (int)val("SELECT COUNT(*) FROM disbursements d JOIN loans l ON l.id = d.loan_id WHERE $L AND d.business_date BETWEEN ? AND ?", [$monthStart, $asOf]);
+        if (can('payment.view')) {
+            $t = row("SELECT COUNT(*) AS n, COALESCE(SUM(p.amount),0) AS a FROM payments p WHERE p.status = 'Posted' AND p.business_date = ? AND $BP", [$asOf]);
+            $o['coll_today'] = (int)$t['a']; $o['coll_today_n'] = (int)$t['n'];
+            $o['coll_month'] = (int)val("SELECT COALESCE(SUM(p.amount),0) FROM payments p WHERE p.status = 'Posted' AND p.business_date BETWEEN ? AND ? AND $BP", [$monthStart, $asOf]);
+            $prev = val("SELECT MAX(p.business_date) FROM payments p WHERE p.status = 'Posted' AND p.business_date < ? AND $BP", [$asOf]);
+            $o['coll_prev'] = $prev ? (int)val("SELECT COALESCE(SUM(p.amount),0) FROM payments p WHERE p.status = 'Posted' AND p.business_date = ? AND $BP", [$prev]) : 0;
+            $o['coll_prev_date'] = $prev;
+            $o['till_cash'] = (int)val("SELECT COALESCE(SUM(m.direction*m.amount),0) FROM cash_movements m JOIN cashier_sessions s ON s.id = m.session_id WHERE m.is_cash = 1 AND s.status IN ('Open','Submitted','Investigation') AND " . branch_scope('m.branch_id', $only));
+        }
+        // the work queue, only what this user can act on
+        $q = [];
+        $add = function (string $key, string $label, string $note, int $n, string $link, string $tone = '') use (&$q) { $q[] = compact('key', 'label', 'note', 'n', 'link', 'tone'); };
+        if (class_exists('QuickLoan') && QuickLoan::enabled()) {
+            $qc = QuickLoan::queueCounts();
+            if (can('loan.approve')) $add('approve', 'Loans to approve', 'sent by loan officers', $qc['approve'], url('loans', ['view' => 'approve']), $qc['approve'] ? 'due' : '');
+            if (can('loan.disburse')) $add('payout', 'Loans to pay out', 'approved, waiting for money', $qc['payout'], url('loans', ['view' => 'payout']), $qc['payout'] ? 'due' : '');
+            if (can('loan.create')) $add('drafts', 'My drafts', 'not yet sent for approval', $qc['mine'], url('loans', ['view' => 'mine']));
+        } else {
+            if (can('loan.approve')) { $n = (int)val("SELECT COUNT(*) FROM loans l WHERE l.status IN ('Submitted','Under Review') AND $L"); $add('approve', 'Applications to review', 'submitted or assessed', $n, url('approvals'), $n ? 'due' : ''); }
+            if (can('loan.disburse')) { $n = (int)val("SELECT COUNT(*) FROM loans l WHERE l.status = 'Approved' AND $L"); $add('payout', 'Approved, to disburse', '', $n, url('disbursements'), $n ? 'due' : ''); }
+        }
+        if (can_any('loan.view|portfolio.view')) {
+            $add('due', 'Due today', $o['due_n'] ? ugx($o['due_amount']) . ' expected' : 'no instalments due', $o['due_n'], url('payments'), $o['due_n'] ? 'due' : '');
+            $add('late', 'In arrears', $o['overdue_n'] ? ugx($o['overdue_amount']) . ' owed' : 'nothing overdue', $o['overdue_n'], url('arrears'), $o['overdue_n'] ? 'late' : '');
+        }
+        if (can_any('payment.reverse|expense.approve|till.reconcile|eod.approve|backup.authorize')) {
+            $n = count(Approvals::inbox()); $add('inbox', 'Other approvals', 'reversals, expenses, tills, End of Day', $n, url('inbox'), $n ? 'due' : '');
+        }
+        if (can('till.use') && !can('till.reconcile')) {
+            $s = Cash::mySession();
+            $add('till', $s ? 'My till is open' : 'Open my till', $s ? 'expected cash ' . ugx(Cash::expected((int)$s['id'])) : 'needed to receive cash', $s ? 1 : 0, url('till'), $s ? '' : 'due');
+        }
+        $o['queue'] = $q;
+        return $o;
+    }
+
     /** Active, past-due and upcoming loans for the dashboard tables (limited to the user's scope). */
     public static function loanLists(?array $only): array
     {
