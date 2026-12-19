@@ -1,0 +1,78 @@
+# Deploy to Hostinger (or any FTP host) on every push to main, after the tests pass.
+#
+# One-time setup in GitHub → Settings → Secrets and variables → Actions:
+#   Secrets:   FTP_SERVER    e.g. ftp.bonolend.com (hPanel → Files → FTP Accounts shows it)
+#              FTP_USERNAME  the FTP user from hPanel
+#              FTP_PASSWORD  its password
+#   Variables: DEPLOY_DIR    folder on the server, ending in /, e.g. /domains/test.bonolend.com/public_html/
+#              DEPLOY_ENABLED  set to true to switch deployment on
+#
+# What is never uploaded: env.php / .env (server secrets), tests, docs, .git. The database, uploads, backups and logs in storage/
+# are not in the repository, so they are never touched; only storage/.htaccess (which blocks web access) is uploaded.
+# The upload only adds and replaces files; it never deletes anything on the server.
+# Database changes apply themselves: index.php runs any new migrations on the first page load after the upload.
+name: Deploy
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_sqlite, mbstring, openssl, zip
+          coverage: none
+      - name: Run test suite
+        run: php tests/run.php
+
+  deploy:
+    needs: test
+    if: vars.DEPLOY_ENABLED == 'true' && vars.DEPLOY_DIR != ''
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Upload changed files over FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          server-dir: ${{ vars.DEPLOY_DIR }}
+          exclude: |
+            **/.git*
+            **/.git*/**
+            .github/**
+            env.php
+            .env
+            .env.*
+            tests/**
+            docs/**
+            deploy/**
+            tools/seed_demo.php
+            Dockerfile
+            docker-compose.yml
+            .dockerignore
+            README.md
+
+      - name: Check the site answers
+        if: vars.DEPLOY_URL != ''
+        run: |
+          sleep 5
+          curl -fsS --max-time 30 "${{ vars.DEPLOY_URL }}/index.php?p=health" | tee /tmp/health.json
+          grep -q '"db":"ok"' /tmp/health.json
