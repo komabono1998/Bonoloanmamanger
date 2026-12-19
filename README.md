@@ -46,6 +46,23 @@ backup / restore (SQLite `VACUUM INTO`, PostgreSQL `pg_dump`/`pg_restore`), the 
 | Architecture, ledger model, state machines | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Tables & relationships | [docs/DATABASE.md](docs/DATABASE.md) |
 
+## Deploying by commit and push
+
+Every push to `main` runs the tests and, if they pass, uploads the changed files to the server over FTP (`.github/workflows/deploy.yml`). Database changes apply themselves on the first page load afterwards.
+
+One-time setup in GitHub → **Settings → Secrets and variables → Actions**:
+
+| Kind | Name | Value |
+|---|---|---|
+| Secret | `FTP_SERVER` | FTP host from hPanel → Files → FTP Accounts, e.g. `ftp.bonolend.com` |
+| Secret | `FTP_USERNAME` | FTP user |
+| Secret | `FTP_PASSWORD` | its password |
+| Variable | `DEPLOY_DIR` | server folder ending in `/`, e.g. `/domains/test.bonolend.com/public_html/` |
+| Variable | `DEPLOY_ENABLED` | `true` |
+| Variable | `DEPLOY_URL` | optional, e.g. `https://test.bonolend.com`, checked after each upload |
+
+The upload never sends `env.php`/`.env`, tests or docs, and never deletes files on the server. Create `env.php` on the server once (see `deploy/hostinger`). Point `DEPLOY_DIR` at a test site first; switch it to the live folder only once the live site's own code is in this repository.
+
 ## The loan process
 
 By default loans take three steps (**Settings → Lending → Loan process: Simple**):
