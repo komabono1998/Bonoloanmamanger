@@ -60,6 +60,7 @@ One-time setup in GitHub → **Settings → Secrets and variables → Actions**:
 | Variable | `DEPLOY_DIR` | server folder ending in `/`, e.g. `/domains/test.bonolend.com/public_html/` |
 | Variable | `DEPLOY_ENABLED` | `true` |
 | Variable | `DEPLOY_URL` | optional, e.g. `https://test.bonolend.com`, checked after each upload |
+| Variable | `ALLOW_LIVE_DEPLOY` | leave unset for now. Until it is `true`, only a `DEPLOY_DIR` containing `test` or `staging` is accepted |
 
 The upload never sends `env.php`/`.env`, tests or docs, and never deletes files on the server. Create `env.php` on the server once (see `deploy/hostinger`). Point `DEPLOY_DIR` at a test site first; switch it to the live folder only once the live site's own code is in this repository.
 

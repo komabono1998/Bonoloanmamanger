@@ -6,6 +6,8 @@
 #              FTP_PASSWORD  its password
 #   Variables: DEPLOY_DIR    folder on the server, ending in /, e.g. /domains/test.bonolend.com/public_html/
 #              DEPLOY_ENABLED  set to true to switch deployment on
+#              ALLOW_LIVE_DEPLOY  leave unset until the live site's own code is in this repository; until then only a folder
+#                                 whose path contains "test" or "staging" is accepted
 #
 # What is never uploaded: env.php / .env (server secrets), tests, docs, .git. The database, uploads, backups and logs in storage/
 # are not in the repository, so they are never touched; only storage/.htaccess (which blocks web access) is uploaded.
@@ -44,6 +46,20 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - name: Refuse to upload to the live site until it is allowed
+        env:
+          DIR: ${{ vars.DEPLOY_DIR }}
+          ALLOW_LIVE: ${{ vars.ALLOW_LIVE_DEPLOY }}
+        run: |
+          case "$DIR" in
+            *test*|*staging*) echo "Deploying to the test site: $DIR" ;;
+            *) if [ "$ALLOW_LIVE" != "true" ]; then
+                 echo "::error::DEPLOY_DIR ($DIR) is not a test or staging folder. Uploads to the live site are blocked until the live code is in this repository and the variable ALLOW_LIVE_DEPLOY is set to true."
+                 exit 1
+               fi
+               echo "Deploying to the LIVE site: $DIR" ;;
+          esac
+
       - uses: actions/checkout@v4
 
       - name: Upload changed files over FTP
