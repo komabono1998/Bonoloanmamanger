@@ -42,34 +42,67 @@ jobs:
 
   deploy:
     needs: test
-    if: vars.DEPLOY_ENABLED == 'true' && vars.DEPLOY_DIR != ''
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - name: Refuse to upload to the live site until it is allowed
+      # Settings may be repository or "production" environment variables, or secrets; all are accepted.
+      - name: Read deploy settings
+        id: cfg
         env:
-          DIR: ${{ vars.DEPLOY_DIR }}
-          ALLOW_LIVE: ${{ vars.ALLOW_LIVE_DEPLOY }}
+          DIR: ${{ vars.DEPLOY_DIR || secrets.DEPLOY_DIR }}
+          ENABLED: ${{ vars.DEPLOY_ENABLED || secrets.DEPLOY_ENABLED }}
+          ALLOW_LIVE: ${{ vars.ALLOW_LIVE_DEPLOY || secrets.ALLOW_LIVE_DEPLOY }}
+          HAS_SERVER: ${{ secrets.FTP_SERVER != '' }}
+          HAS_USER: ${{ secrets.FTP_USERNAME != '' }}
+          HAS_PASS: ${{ secrets.FTP_PASSWORD != '' }}
         run: |
-          case "$DIR" in
-            *test*|*staging*) echo "Deploying to the test site: $DIR" ;;
-            *) if [ "$ALLOW_LIVE" != "true" ]; then
-                 echo "::error::DEPLOY_DIR ($DIR) is not a test or staging folder. Uploads to the live site are blocked until the live code is in this repository and the variable ALLOW_LIVE_DEPLOY is set to true."
-                 exit 1
-               fi
-               echo "Deploying to the LIVE site: $DIR" ;;
-          esac
+          en=$(echo "$ENABLED" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          echo "enabled=$([ "$en" = true ] || [ "$en" = yes ] || [ "$en" = 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "dir_set=$([ -n "$DIR" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "server=$HAS_SERVER" >> "$GITHUB_OUTPUT"; echo "user=$HAS_USER" >> "$GITHUB_OUTPUT"; echo "pass=$HAS_PASS" >> "$GITHUB_OUTPUT"
+          case "$DIR" in *test*|*staging*) t=test ;; '') t=none ;; *) t=live ;; esac
+          echo "target=$t" >> "$GITHUB_OUTPUT"
+          live_ok=$(echo "$ALLOW_LIVE" | tr '[:upper:]' '[:lower:]')
+          ok=true
+          { [ "$en" = true ] || [ "$en" = yes ] || [ "$en" = 1 ]; } || ok=false
+          [ -n "$DIR" ] && [ "$HAS_SERVER" = true ] && [ "$HAS_USER" = true ] && [ "$HAS_PASS" = true ] || ok=false
+          if [ "$t" = live ] && [ "$live_ok" != true ]; then ok=false; echo "::error::DEPLOY_DIR ($DIR) is not a test or staging folder. Uploads to the live site are blocked until ALLOW_LIVE_DEPLOY is true."; fi
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "Deploy folder: ${DIR:-not set} (target: $t)"
+
+      # One step per missing setting, so the run summary names exactly what to add
+      - name: "Missing: DEPLOY_ENABLED = true"
+        if: steps.cfg.outputs.enabled != 'true'
+        run: echo "::warning::Add the variable DEPLOY_ENABLED with the value true"
+      - name: "Missing: DEPLOY_DIR"
+        if: steps.cfg.outputs.dir_set != 'true'
+        run: echo "::warning::Add the variable DEPLOY_DIR (server folder ending in /)"
+      - name: "Missing: FTP_SERVER secret"
+        if: steps.cfg.outputs.server != 'true'
+        run: echo "::warning::Add the secret FTP_SERVER"
+      - name: "Missing: FTP_USERNAME secret"
+        if: steps.cfg.outputs.user != 'true'
+        run: echo "::warning::Add the secret FTP_USERNAME"
+      - name: "Missing: FTP_PASSWORD secret"
+        if: steps.cfg.outputs.pass != 'true'
+        run: echo "::warning::Add the secret FTP_PASSWORD"
+      - name: "Blocked: DEPLOY_DIR is the live site"
+        if: steps.cfg.outputs.target == 'live' && steps.cfg.outputs.ok != 'true'
+        run: exit 1
 
       - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ok == 'true'
 
       - name: Upload changed files over FTP
+        if: steps.cfg.outputs.ok == 'true'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
-          server-dir: ${{ vars.DEPLOY_DIR }}
+          server-dir: ${{ steps.cfg.outputs.dir }}
           exclude: |
             **/.git*
             **/.git*/**
@@ -87,7 +120,7 @@ jobs:
             README.md
 
       - name: Check the site answers
-        if: vars.DEPLOY_URL != ''
+        if: steps.cfg.outputs.ok == 'true' && vars.DEPLOY_URL != ''
         run: |
           sleep 5
           curl -fsS --max-time 30 "${{ vars.DEPLOY_URL }}/index.php?p=health" | tee /tmp/health.json
